@@ -10,7 +10,7 @@ public struct KVNamespace {
   }
 
   public func get(_ key: String) async throws(WorkersError) -> String? {
-    try await object.callAsync("get", [key, "text"]).string
+    try await object.callAsync("get", [key, "text"]).text
   }
 
   public func bytes(_ key: String) async throws(WorkersError) -> [UInt8]? {
@@ -37,8 +37,8 @@ public struct KVNamespace {
       throw .unexpectedValue("list")
     }
     return List(
-      names: (0..<Int(keys.length.number ?? 0)).compactMap { keys[$0].object?["name"].string },
-      cursor: result["list_complete"].boolean == true ? nil : result["cursor"].string)
+      names: (0..<Int(keys.length.number ?? 0)).compactMap { keys[$0].object?["name"].text },
+      cursor: result["list_complete"].boolean == true ? nil : result["cursor"].text)
   }
 
   private func put(_ key: String, _ value: JSValue, _ expirationTTL: Int?) async throws(WorkersError) {

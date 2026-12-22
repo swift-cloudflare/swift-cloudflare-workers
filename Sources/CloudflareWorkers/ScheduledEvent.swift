@@ -9,11 +9,11 @@ public struct ScheduledEvent {
   public let scheduledTimeMilliseconds: Int64
 
   init(_ object: JSObject) throws(WorkersError) {
-    guard let cron = object["cron"].string, let time = object["scheduledTime"].number else {
+    guard let cron = object["cron"].string, let time = object["scheduledTime"].integer else {
       throw .unexpectedValue("ScheduledEvent")
     }
     self.object = object
     self.cron = cron
-    scheduledTimeMilliseconds = Int64(time)
+    scheduledTimeMilliseconds = time
   }
 }

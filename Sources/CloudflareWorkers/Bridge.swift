@@ -22,6 +22,17 @@ extension JSObject {
   }
 }
 
+extension JSValue {
+  var text: String? {
+    guard jsString != nil, let bytes = JSObject.global.TextEncoder.function?.new().encode?(self) else { return nil }
+    return String(decoding: copyBytes(bytes), as: UTF8.self)
+  }
+
+  var integer: Int64? {
+    number.flatMap { Int64(exactly: $0.rounded(.towardZero)) }
+  }
+}
+
 func makeObject(_ properties: KeyValuePairs<String, (any ConvertibleToJSValue)?>) -> JSObject {
   let object = JSObject()
   for (key, value) in properties {
