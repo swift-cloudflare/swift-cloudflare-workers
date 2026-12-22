@@ -25,6 +25,10 @@ public struct Env {
     KVNamespace(object: try binding(name.rawValue, providing: "getWithMetadata"))
   }
 
+  public func d1(_ name: D1Database.Name) throws(WorkersError) -> D1Database {
+    D1Database(object: try binding(name.rawValue, providing: "prepare"))
+  }
+
   /// A queue this Worker sends to.
   public func queue(_ name: Queue.Name) throws(WorkersError) -> Queue {
     Queue(object: try binding(name.rawValue, providing: "sendBatch"))

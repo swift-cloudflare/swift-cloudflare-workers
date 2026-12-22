@@ -5,6 +5,8 @@ public enum WorkersError: Error, Equatable, Sendable {
   case missingBinding(String)
   /// The runtime returned something other than the documented value.
   case unexpectedValue(String)
+  /// A number that the runtime cannot store unchanged.
+  case unsupportedNumber
   /// The runtime delivered an event that the Worker has no handler for.
   case unhandledEvent(String)
   /// A body was longer than the limit, in bytes. The rest was not read.
@@ -23,6 +25,7 @@ extension WorkersError: CustomStringConvertible {
     switch self {
     case .missingBinding(let name): "missingBinding(\"\(name)\")"
     case .unexpectedValue(let name): "unexpectedValue(\"\(name)\")"
+    case .unsupportedNumber: "unsupportedNumber"
     case .unhandledEvent(let name): "unhandledEvent(\"\(name)\")"
     case .bodyTooLarge(let limit): "bodyTooLarge(limit: \(limit))"
     case .javaScript(let name, let message): "javaScript(name: \"\(name)\", message: \"\(message)\")"

@@ -83,6 +83,20 @@ try {
   assert.equal((await worker.fetch("/slow?url=" + encodeURIComponent(origin + "/slow"))).status, 500);
   assert.equal((await worker.fetch("/echo", { method: "POST", body: new Uint8Array(200_001) })).status, 413);
 
+  assert.equal(
+    await (await worker.fetch("/d1")).text(),
+    [
+      "inserted 1 true",
+      "read 9007199254740991 true true true",
+      "type integer",
+      "empty 0",
+      "batch 1,1,1 1",
+      "batch 1,0,0 0",
+      "refused true",
+      "rolled back true",
+    ].join("\n"),
+  );
+
   const cron = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*%2F5+*+*+*+*");
   assert.equal(cron.status, 200);
   assert.equal(await eventually("cron"), "*/5 * * * *");
