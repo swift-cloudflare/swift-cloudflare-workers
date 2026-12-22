@@ -47,3 +47,13 @@ extension DurableObjectNamespace {
     public init(stringLiteral value: String) { rawValue = value }
   }
 }
+
+extension D1Database {
+  /// The `binding` of a D1 database in `wrangler.jsonc`. Add your own as static members to write `env.d1(.main)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}

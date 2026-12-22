@@ -4,6 +4,7 @@
   "compatibility_date": "2026-12-01",
   "vars": { "GREETING": "Hello" },
   "kv_namespaces": [{ "binding": "CACHE", "id": "local" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "db", "database_id": "local" }],
   "queues": {
     "producers": [{ "binding": "JOBS", "queue": "jobs" }],
     "consumers": [{ "queue": "jobs", "max_batch_timeout": 1, "max_retries": 3 }]

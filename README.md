@@ -26,7 +26,7 @@ struct App: Worker {
 | | Workers |
 |---|---|
 | `Worker.fetch` | the `fetch` handler |
-| `Env.string`, `Env.variables`, `Env.kv`, `Env.service` | variables and secrets, KV, service bindings |
+| `Env.string`, `Env.variables`, `Env.kv`, `Env.d1`, `Env.service` | variables and secrets, KV, D1, service bindings |
 | `Worker.queue`, `Env.queue` | Queues: receiving and sending |
 | `Worker.scheduled` | cron triggers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
@@ -68,6 +68,22 @@ extension QueueContent {
 
 Returning acknowledges every message you did not retry. Throwing retries every message you did not acknowledge, so a message can arrive more than once.
 
+## D1
+
+```swift
+let database = try env.d1("DB")
+let result = try await database.run("SELECT name, age FROM users WHERE id = ?1", [.text(id)])
+let name = try result.rows.first?.text("name")
+
+let results = try await database.batch([
+  D1Statement("UPDATE accounts SET balance = balance - ?2 WHERE id = ?1 AND balance >= ?2", [.text(from), 10]),
+  D1Statement("UPDATE accounts SET balance = balance + ?2 WHERE id = ?1 AND changes() = 1", [.text(to), 10]),
+])
+let moved = results[1].changes == 1
+```
+
+A batch is one transaction. Integers go through JavaScript numbers, so one beyond 2^53 - 1 throws instead of changing.
+
 ## Durable Objects
 
 ```swift
@@ -105,7 +121,8 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 - Bodies are read into memory. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413.
 - Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
-- D1, R2 and email handlers are not wrapped yet.
+- D1 has no sessions (read replication).
+- R2 and email handlers are not wrapped yet.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 

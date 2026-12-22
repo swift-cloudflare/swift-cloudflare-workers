@@ -53,6 +53,9 @@ struct App: Worker {
       let upstream = try Request(url: request.query("url") ?? "")
       return try await Fetcher.global.fetch(upstream, timeout: .milliseconds(10), maximumBodySize: 100)
 
+    case (.get, "/d1"):
+      return Response(try await checkD1(env.d1(.main)))
+
     case (.get, "/fail"):
       throw NotAllowed()
 
@@ -81,6 +84,10 @@ struct App: Worker {
 
 extension KVNamespace.Name {
   static let cache: Self = "CACHE"
+}
+
+extension D1Database.Name {
+  static let main: Self = "DB"
 }
 
 extension DurableObjectNamespace.Name {
