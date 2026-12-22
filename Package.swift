@@ -21,7 +21,8 @@ let package = Package(
     .library(name: "CloudflareWorkers", targets: ["CloudflareWorkers"])
   ],
   dependencies: [
-    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", from: "0.65.0"),
+    // 0.65.0 cuts strings at the first NUL. A tagged version of this package needs the release after it.
+    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
   ],
   targets: [
