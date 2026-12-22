@@ -3,5 +3,10 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "vars": { "GREETING": "Hello" },
-  "kv_namespaces": [{ "binding": "CACHE", "id": "local" }]
+  "kv_namespaces": [{ "binding": "CACHE", "id": "local" }],
+  "queues": {
+    "producers": [{ "binding": "JOBS", "queue": "jobs" }],
+    "consumers": [{ "queue": "jobs", "max_batch_timeout": 1, "max_retries": 3 }]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] }
 }

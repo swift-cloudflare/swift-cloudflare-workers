@@ -17,9 +17,13 @@ function boot() {
   return ready;
 }
 
+async function handle(event, ...args) {
+  await boot();
+  return globalThis.__swiftWorker[event](...args);
+}
+
 export default {
-  async fetch(request, env, context) {
-    await boot();
-    return globalThis.__swiftWorker.fetch(request, env, context);
-  },
+  fetch: (request, env, context) => handle("fetch", request, env, context),
+  queue: (batch, env, context) => handle("queue", batch, env, context),
+  scheduled: (event, env, context) => handle("scheduled", event, env, context),
 };

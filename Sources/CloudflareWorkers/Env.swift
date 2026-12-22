@@ -25,6 +25,11 @@ public struct Env {
     KVNamespace(object: try binding(name, providing: "getWithMetadata"))
   }
 
+  /// A queue this Worker sends to.
+  public func queue(_ name: String) throws(WorkersError) -> Queue {
+    Queue(object: try binding(name, providing: "sendBatch"))
+  }
+
   /// A service binding to another Worker.
   public func service(_ name: String) throws(WorkersError) -> Fetcher {
     Fetcher(object: try binding(name, providing: "fetch"))

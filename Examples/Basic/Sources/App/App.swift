@@ -34,11 +34,31 @@ struct App: Worker {
       try context.waitUntil { try await cache.put("later-\(id)", "done \(id)") }
       return Response("accepted \(id)")
 
+    case (.post, "/jobs"):
+      try await env.queue("JOBS").send(.text(request.text))
+      return Response("queued", status: .accepted)
+
     case (.get, "/fail"):
       throw NotAllowed()
 
     default:
       return Response("Not Found", status: .notFound)
     }
+  }
+
+  func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async throws {
+    let cache = try env.kv("CACHE")
+    for message in batch.messages {
+      guard case .text(let job) = message.content else { continue }
+      if job == "flaky" && message.attempts == 1 {
+        try message.retry()
+        continue
+      }
+      try await cache.put("job-\(job)", "attempt \(message.attempts)")
+    }
+  }
+
+  func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
+    try await env.kv("CACHE").put("cron", event.cron)
   }
 }

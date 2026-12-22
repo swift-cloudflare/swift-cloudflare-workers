@@ -1,0 +1,122 @@
+import JavaScriptKit
+
+/// The body of a queue message.
+public enum QueueContent: Sendable, Equatable {
+  case text(String)
+  case bytes([UInt8])
+  /// Serialized JSON. A received value of any other JavaScript type also arrives in this form.
+  case json(String)
+}
+
+/// Sends messages to a queue.
+public struct Queue {
+  let object: JSObject
+
+  public func send(_ content: QueueContent, delaySeconds: Int? = nil) async throws(WorkersError) {
+    let message = try content.jsMessage()
+    let options = makeObject(["contentType": message.type, "delaySeconds": delaySeconds])
+    _ = try await object.callAsync("send", [message.body, options])
+  }
+
+  /// The runtime accepts up to 100 messages at once.
+  public func sendBatch(_ contents: [QueueContent], delaySeconds: Int? = nil) async throws(WorkersError) {
+    let messages = JSObject.global.Array.function!.new()
+    for (index, content) in contents.enumerated() {
+      let message = try content.jsMessage()
+      messages[index] = .object(makeObject(["body": message.body, "contentType": message.type]))
+    }
+    _ = try await object.callAsync("sendBatch", [messages, makeObject(["delaySeconds": delaySeconds])])
+  }
+}
+
+/// Messages delivered together from one queue.
+public struct MessageBatch {
+  let object: JSObject
+  public let queue: String
+  public let messages: [Message]
+
+  init(_ object: JSObject) throws(WorkersError) {
+    guard let queue = object["queue"].string, let list = object["messages"].object else {
+      throw .unexpectedValue("MessageBatch")
+    }
+    self.object = object
+    self.queue = queue
+    var messages: [Message] = []
+    for index in 0..<Int(list.length.number ?? 0) {
+      guard let message = list[index].object else { throw .unexpectedValue("Message") }
+      messages.append(try Message(message))
+    }
+    self.messages = messages
+  }
+
+  public func acknowledgeAll() throws(WorkersError) {
+    _ = try object.call("ackAll")
+  }
+
+  public func retryAll(delaySeconds: Int? = nil) throws(WorkersError) {
+    _ = try object.call("retryAll", [makeObject(["delaySeconds": delaySeconds])])
+  }
+}
+
+public struct Message {
+  let object: JSObject
+  public let id: String
+  public let content: QueueContent
+  /// Starts at 1 and grows each time the message is delivered.
+  public let attempts: Int
+  /// When the message was sent, in milliseconds since 1970.
+  public let timestampMilliseconds: Int64
+
+  init(_ object: JSObject) throws(WorkersError) {
+    guard let id = object["id"].string, let attempts = object["attempts"].number,
+      let timestamp = try object["timestamp"].object?.call("getTime").number
+    else { throw .unexpectedValue("Message") }
+    self.object = object
+    self.id = id
+    self.attempts = Int(attempts)
+    timestampMilliseconds = Int64(timestamp)
+    content = try QueueContent(object["body"])
+  }
+
+  /// Marks the message as done, so that it is not delivered again even if the handler throws later.
+  public func acknowledge() throws(WorkersError) {
+    _ = try object.call("ack")
+  }
+
+  /// Delivers the message again, until the queue's `max_retries` is reached.
+  public func retry(delaySeconds: Int? = nil) throws(WorkersError) {
+    _ = try object.call("retry", [makeObject(["delaySeconds": delaySeconds])])
+  }
+}
+
+extension QueueContent {
+  init(_ value: JSValue) throws(WorkersError) {
+    if let text = value.string {
+      self = .text(text)
+    } else if let object = value.object, let bytes = try binaryContents(of: object) {
+      self = .bytes(bytes)
+    } else if let json = try JSObject.global.JSON.object?.call("stringify", [value]).string {
+      self = .json(json)
+    } else {
+      throw .unexpectedValue("Message.body")
+    }
+  }
+
+  func jsMessage() throws(WorkersError) -> (body: JSValue, type: String) {
+    switch self {
+    case .text(let text): return (text.jsValue, "text")
+    case .bytes(let bytes): return (JSUint8Array(bytes).jsValue, "bytes")
+    case .json(let json):
+      guard let parser = JSObject.global.JSON.object else { throw .unexpectedValue("JSON") }
+      return (try parser.call("parse", [json]), "json")
+    }
+  }
+}
+
+private func binaryContents(of object: JSObject) throws(WorkersError) -> [UInt8]? {
+  guard let arrayBuffer = JSObject.global.ArrayBuffer.object else { return nil }
+  if object.isInstanceOf(arrayBuffer) { return copyBytes(object.jsValue) }
+  guard try arrayBuffer.call("isView", [object]).boolean == true else { return nil }
+  let view = JSUint8Array.constructor!.new(object["buffer"], object["byteOffset"], object["byteLength"])
+  return copyBytes(view.jsValue)
+}

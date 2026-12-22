@@ -27,11 +27,36 @@ struct App: Worker {
 |---|---|
 | `Worker.fetch` | the `fetch` handler |
 | `Env.string`, `Env.variables`, `Env.kv`, `Env.service` | variables and secrets, KV, service bindings |
+| `Worker.queue`, `Env.queue` | Queues: receiving and sending |
+| `Worker.scheduled` | cron triggers |
 | `Fetcher.global.fetch` | `fetch()` |
 | `ExecutionContext.waitUntil` | `ctx.waitUntil()` |
 | `Console` | Workers Logs |
 
 `Request` and `Response` are `Sendable` values built on [swift-http-types](https://github.com/apple/swift-http-types), which this library re-exports. There are no macros and no Foundation.
+
+## Queues and cron
+
+Add `queue` or `scheduled` to your Worker. Both are optional. If your `worker/index.js` comes from 0.2.0 or earlier, copy the new one from the example, because the old one forwards only `fetch`.
+
+```swift
+func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async throws {
+  for message in batch.messages {
+    guard case .text(let job) = message.content else { continue }
+    do {
+      try await run(job)
+    } catch {
+      try message.retry(delaySeconds: 60)
+    }
+  }
+}
+
+func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
+  try await env.queue("JOBS").send(.text("cleanup"))
+}
+```
+
+Returning acknowledges every message you did not retry. Throwing retries every message you did not acknowledge, so a message can arrive more than once.
 
 ## Configuration
 
@@ -45,7 +70,8 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 ## Limits
 
 - Bodies are read into memory. There is no streaming and no WebSocket.
-- D1, R2, Queues, Durable Objects, and cron and email handlers are not wrapped yet.
+- D1, R2, Durable Objects, rate limits and email handlers are not wrapped yet.
+- `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 
 ## Setup
