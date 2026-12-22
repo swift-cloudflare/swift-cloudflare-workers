@@ -208,6 +208,9 @@ func batch(_ bodies: String) -> JSObject {
   @Test func readsAStringLiteralAsText() throws {
     let content: QueueContent = #"{"a":1}"#
     #expect(content == .text(#"{"a":1}"#))
+    let id = 7
+    let interpolated: QueueContent = "cleanup-\(id)"
+    #expect(interpolated == .text("cleanup-7"))
     let batch = try MessageBatch(batch(#"["flaky"]"#))
     #expect(batch.messages[0].content == "flaky")
   }
