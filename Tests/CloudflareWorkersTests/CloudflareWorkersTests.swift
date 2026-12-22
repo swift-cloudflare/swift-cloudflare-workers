@@ -203,6 +203,18 @@ func batch(_ bodies: String) -> JSObject {
     #expect(batch.messages.map(\.content) == [.bytes([1, 2, 3, 4]), .bytes([2, 3]), .bytes([4]), .bytes([])])
   }
 
+  // JSON に見えるリテラルも .json にしないのは、中身で種類が変わると、受け取る側の形が
+  // 書いた人に見えないところで変わるため。
+  @Test func readsAStringLiteralAsText() throws {
+    let content: QueueContent = #"{"a":1}"#
+    #expect(content == .text(#"{"a":1}"#))
+    let id = 7
+    let interpolated: QueueContent = "cleanup-\(id)"
+    #expect(interpolated == .text("cleanup-7"))
+    let batch = try MessageBatch(batch(#"["flaky"]"#))
+    #expect(batch.messages[0].content == "flaky")
+  }
+
   @Test func acknowledgesAndRetriesEachMessage() async throws {
     let object = batch(#"["done", "retry"]"#)
     _ = try await deliver(Recorder(), "queue", object)
@@ -240,7 +252,7 @@ func batch(_ bodies: String) -> JSObject {
       })()
       """))
     let queue = try env.queue("Q")
-    try await queue.send(.text("a"))
+    try await queue.send("a")
     try await queue.send(.bytes([1, 2]), delaySeconds: 9)
     try await queue.sendBatch([.json(#"{"b":1}"#), .text("c")], delaySeconds: 3)
     #expect(env.object.summary!().string == #"text:"a" bytes:[1,2]9 batch(json:{"b":1}|text:"c")3"#)

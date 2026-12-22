@@ -8,6 +8,13 @@ public enum QueueContent: Sendable, Equatable {
   case json(String)
 }
 
+extension QueueContent: ExpressibleByStringInterpolation {
+  /// Creates `.text`, even when the literal looks like JSON.
+  public init(stringLiteral value: String) {
+    self = .text(value)
+  }
+}
+
 /// Sends messages to a queue.
 public struct Queue {
   let object: JSObject
