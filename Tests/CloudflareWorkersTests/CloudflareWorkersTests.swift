@@ -1,4 +1,5 @@
 import HTTPTypes
+import JavaScriptEventLoop
 import JavaScriptKit
 import Testing
 
@@ -134,5 +135,112 @@ let memoryKV = """
     let response = try await env.service("API").fetch(Request(method: .post, url: "https://api.test/", body: Array("x".utf8)))
     #expect(response.status == .created)
     #expect(response.text == "POST x")
+  }
+}
+
+struct Failure: Error {}
+
+struct FetchOnly: Worker {
+  func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response { Response("ok") }
+}
+
+struct Recorder: Worker {
+  func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response { throw Failure() }
+
+  func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async throws {
+    for message in batch.messages {
+      switch message.content {
+      case .text("retry"): try message.retry(delaySeconds: 30)
+      case .text("fail"): throw Failure()
+      default: try message.acknowledge()
+      }
+    }
+  }
+
+  func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
+    try await env.kv("KV").put(event.cron, "\(event.scheduledTimeMilliseconds)")
+  }
+}
+
+func deliver(_ worker: some Worker, _ event: String, _ subject: JSObject, env: JSObject = JSObject()) async throws -> JSValue {
+  let handler = type(of: worker).handlers(for: worker)[event].function!
+  return try await JSPromise(from: handler(subject, env, JSObject()))!.value()
+}
+
+func batch(_ bodies: String) -> JSObject {
+  evaluate("""
+    (() => {
+      const log = [];
+      const message = (body, i) => ({
+        id: `m${i}`, timestamp: new Date(1700000000000 + i), attempts: i + 1, body,
+        ack() { log.push(`ack m${i}`); }, retry(o) { log.push(`retry m${i} ${o.delaySeconds}`); },
+      });
+      return { queue: "jobs", messages: \(bodies).map(message), log, summary: () => log.join(","),
+        ackAll() { log.push("ackAll"); }, retryAll(o) { log.push(`retryAll ${o.delaySeconds}`); } };
+    })()
+    """)
+}
+
+@Suite struct Queues {
+  @Test func readsEveryKindOfBody() throws {
+    let batch = try MessageBatch(batch(#"["値", new Uint8Array([1, 255]).buffer, new Uint8Array([2]), { a: [1] }, null, 3]"#))
+    #expect(batch.queue == "jobs")
+    #expect(batch.messages.map(\.content) == [.text("値"), .bytes([1, 255]), .bytes([2]), .json(#"{"a":[1]}"#), .json("null"), .json("3")])
+    #expect(batch.messages[1].id == "m1")
+    #expect(batch.messages[1].attempts == 2)
+    #expect(batch.messages[1].timestampMilliseconds == 1_700_000_000_001)
+  }
+
+  @Test func acknowledgesAndRetriesEachMessage() async throws {
+    let object = batch(#"["done", "retry"]"#)
+    _ = try await deliver(Recorder(), "queue", object)
+    #expect(object.summary!().string == "ack m0,retry m1 30")
+  }
+
+  @Test func acknowledgesAndRetriesTheWholeBatch() throws {
+    let object = batch(#"["a"]"#)
+    try MessageBatch(object).acknowledgeAll()
+    try MessageBatch(object).retryAll(delaySeconds: 5)
+    #expect(object.summary!().string == "ackAll,retryAll 5")
+  }
+
+  // 失敗を握りつぶさず JavaScript 側にも投げるのは、Workers がハンドラーの失敗を見て
+  // 再試行するため。正常に返すと、処理していないメッセージが済んだことになって消える。
+  @Test func rejectsWhenTheHandlerThrows() async throws {
+    await #expect(throws: JSException.self) { _ = try await deliver(Recorder(), "queue", batch(#"["fail"]"#)) }
+  }
+
+  @Test func rejectsEventsWithoutAHandler() async throws {
+    await #expect(throws: JSException.self) { _ = try await deliver(FetchOnly(), "queue", batch("[]")) }
+    await #expect(throws: JSException.self) {
+      _ = try await deliver(FetchOnly(), "scheduled", evaluate(#"{ cron: "* * * * *", scheduledTime: 1 }"#))
+    }
+  }
+
+  @Test func sendsWithTheContentTypeOfTheBody() async throws {
+    let env = Env(object: evaluate("""
+      (() => {
+        const sent = [];
+        const show = (b, type) => `${type}:${b instanceof Uint8Array ? `[${b}]` : JSON.stringify(b)}`;
+        return { sent, summary: () => sent.join(" "), Q: {
+          async send(b, o) { sent.push(show(b, o.contentType) + (o.delaySeconds ?? "")); },
+          async sendBatch(m, o) { sent.push(`batch(${m.map((x) => show(x.body, x.contentType)).join("|")})${o.delaySeconds ?? ""}`); } } };
+      })()
+      """))
+    let queue = try env.queue("Q")
+    try await queue.send(.text("a"))
+    try await queue.send(.bytes([1, 2]), delaySeconds: 9)
+    try await queue.sendBatch([.json(#"{"b":1}"#), .text("c")], delaySeconds: 3)
+    #expect(env.object.summary!().string == #"text:"a" bytes:[1,2]9 batch(json:{"b":1}|text:"c")3"#)
+    await #expect(throws: WorkersError.self) { try await queue.send(.json("{")) }
+    #expect(throws: WorkersError.missingBinding("NONE")) { _ = try env.queue("NONE") }
+  }
+}
+
+@Suite struct Schedules {
+  @Test func givesTheExpressionAndTheTime() async throws {
+    let env = evaluate("{ KV: \(memoryKV) }")
+    _ = try await deliver(Recorder(), "scheduled", evaluate(#"{ cron: "*/5 * * * *", scheduledTime: 1700000000000 }"#), env: env)
+    #expect(try await Env(object: env).kv("KV").get("*/5 * * * *") == "1700000000000")
   }
 }

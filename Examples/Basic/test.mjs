@@ -46,6 +46,25 @@ try {
   for (const i of ids.filter((i) => i % 2 === 0)) {
     assert.equal(await (await worker.fetch(`/kv?key=later-${i}`)).text(), `done ${i}`);
   }
+
+  const eventually = async (key) => {
+    for (let i = 0; i < 40; i++) {
+      const response = await worker.fetch(`/kv?key=${key}`);
+      if (response.ok) return response.text();
+      await response.text();
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.fail(`${key} was never written`);
+  };
+  for (const job of ["steady", "flaky"]) {
+    assert.equal((await worker.fetch("/jobs", { method: "POST", body: job })).status, 202);
+  }
+  assert.equal(await eventually("job-steady"), "attempt 1");
+  assert.equal(await eventually("job-flaky"), "attempt 2");
+
+  const cron = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*%2F5+*+*+*+*");
+  assert.equal(cron.status, 200);
+  assert.equal(await eventually("cron"), "*/5 * * * *");
   console.log("ok");
 } finally {
   await worker.stop();

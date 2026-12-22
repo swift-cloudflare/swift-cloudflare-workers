@@ -5,6 +5,8 @@ public enum WorkersError: Error, Equatable, Sendable {
   case missingBinding(String)
   /// The runtime returned something other than the documented value.
   case unexpectedValue(String)
+  /// The runtime delivered an event that the Worker has no handler for.
+  case unhandledEvent(String)
   /// The runtime threw a JavaScript error.
   case javaScript(name: String, message: String)
 
