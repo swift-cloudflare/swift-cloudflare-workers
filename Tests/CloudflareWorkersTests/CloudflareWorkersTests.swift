@@ -123,6 +123,12 @@ let memoryKV = """
     #expect(throws: WorkersError.missingBinding("TEXT")) { _ = try env.service("TEXT") }
   }
 
+  @Test func collectsOnlyTheTextVariables() {
+    let env = Env(object: evaluate(#"{ TEXT: "value", EMPTY: "", JSON: { a: 1 }, NUMBER: 1, KV: { get() {} } }"#))
+    #expect(env.variables == ["TEXT": "value", "EMPTY": ""])
+    #expect(Env(object: evaluate("{}")).variables.isEmpty)
+  }
+
   @Test func callsAServiceBinding() async throws {
     let env = Env(object: evaluate(#"{ API: { async fetch(r) { return new Response(r.method + " " + await r.text(), { status: 201 }); } } }"#))
     let response = try await env.service("API").fetch(Request(method: .post, url: "https://api.test/", body: Array("x".utf8)))
