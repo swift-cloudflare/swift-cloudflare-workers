@@ -1,0 +1,68 @@
+public import HTTPTypes
+import JavaScriptKit
+
+/// An HTTP request whose body is already in memory.
+public struct Request: Sendable {
+  public var head: HTTPRequest
+  public var body: [UInt8]
+
+  public init(head: HTTPRequest, body: [UInt8] = []) {
+    self.head = head
+    self.body = body
+  }
+
+  public init(method: HTTPRequest.Method = .get, url: String, headers: HTTPFields = [:], body: [UInt8] = []) throws(WorkersError) {
+    let parsed: JSObject
+    do {
+      parsed = try JSObject.global.URL.function!.throws.new(url)
+    } catch {
+      throw WorkersError((error as? JSException)?.thrownValue ?? .undefined)
+    }
+    head = HTTPRequest(
+      method: method,
+      scheme: parsed.protocol.string.map { String($0.dropLast()) },
+      authority: parsed.host.string,
+      path: (parsed.pathname.string ?? "/") + (parsed.search.string ?? ""),
+      headerFields: headers)
+    self.body = body
+  }
+
+  public var method: HTTPRequest.Method { head.method }
+  public var headers: HTTPFields { head.headerFields }
+  public var text: String { String(decoding: body, as: UTF8.self) }
+  public var url: String { "\(head.scheme ?? "https")://\(head.authority ?? "")\(head.path ?? "/")" }
+
+  /// The path without the query, still percent-encoded.
+  public var path: String {
+    let path = head.path ?? "/"
+    return String(path.prefix { $0 != "?" })
+  }
+
+  /// The decoded value of a query parameter.
+  public func query(_ name: String) -> String? {
+    guard let url = try? JSObject.global.URL.function!.throws.new(url) else { return nil }
+    return try? url.searchParams.object?.call("get", [name]).string
+  }
+
+  init(_ object: JSObject) async throws(WorkersError) {
+    guard let url = object.url.string, let method = object.method.string.flatMap({ HTTPRequest.Method($0) }),
+      let headers = object.headers.object
+    else { throw .unexpectedValue("Request") }
+    let body = object.body.isNull || object.body.isUndefined ? [] : copyBytes(try await object.callAsync("arrayBuffer"))
+    try self.init(method: method, url: url, headers: HTTPFields(headers), body: body)
+  }
+
+  func jsObject() throws(WorkersError) -> JSObject {
+    let options = makeObject([
+      "method": head.method.rawValue,
+      "headers": head.headerFields.jsArray(),
+      "body": body.isEmpty ? nil : JSUint8Array(body),
+      "redirect": "manual",
+    ])
+    do {
+      return try JSObject.global.Request.function!.throws.new(url, options)
+    } catch {
+      throw WorkersError((error as? JSException)?.thrownValue ?? .undefined)
+    }
+  }
+}

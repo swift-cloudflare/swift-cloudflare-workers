@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  SWIFT_SDK: swift-6.4.4-RELEASE_wasm
+  SWIFT_SDK_URL: https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz
+  SWIFT_SDK_CHECKSUM: 01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.4.4
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - run: swift sdk install "$SWIFT_SDK_URL" --checksum "$SWIFT_SDK_CHECKSUM"
+      - run: swift package --disable-sandbox --swift-sdk "$SWIFT_SDK" js test --environment node
+
+  example:
+    runs-on: ubuntu-latest
+    container: swift:6.4.4
+    defaults:
+      run:
+        working-directory: Examples/Basic
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - run: swift sdk install "$SWIFT_SDK_URL" --checksum "$SWIFT_SDK_CHECKSUM"
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
