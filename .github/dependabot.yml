@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: "swift"
+    directories:
+      - "/"
+      - "/Examples/Basic"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+  - package-ecosystem: "npm"
+    directory: "/Examples/Basic"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7

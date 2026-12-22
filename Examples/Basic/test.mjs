@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { unstable_dev } from "wrangler";
+
+const upstream = createServer((request, response) => {
+  if (request.url === "/redirect") return response.writeHead(302, { Location: "/" }).end();
+  setTimeout(() => {
+    response.writeHead(200, [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"]].flat());
+    response.end(`upstream ${request.url}`);
+  }, 50);
+});
+await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${upstream.address().port}`;
+const worker = await unstable_dev("worker/index.js", { config: "wrangler.jsonc", persist: false, experimental: { disableExperimentalWarning: true } });
+const proxy = (path) => worker.fetch(`/proxy?url=${encodeURIComponent(origin + path)}`, { redirect: "manual" });
+
+try {
+  assert.equal(await (await worker.fetch("/?name=%E5%81%A5%E5%BA%B7")).text(), "Hello, 健康");
+
+  assert.equal((await worker.fetch("/kv?key=a")).status, 404);
+  assert.equal((await worker.fetch("/kv?key=a", { method: "PUT", body: "値" })).status, 204);
+  assert.equal(await (await worker.fetch("/kv?key=a")).text(), "値");
+
+  const bytes = Uint8Array.from({ length: 100_000 }, (_, i) => i % 256);
+  const echoed = await worker.fetch("/echo", { method: "POST", body: bytes, headers: { "X-Test": "yes" } });
+  assert.equal(echoed.headers.get("x-test"), "yes");
+  assert.deepEqual(new Uint8Array(await echoed.arrayBuffer()), bytes);
+
+  const cookies = await proxy("/cookies");
+  assert.deepEqual(cookies.headers.getSetCookie(), ["a=1", "b=2"]);
+  assert.equal((await proxy("/redirect")).status, 302);
+
+  assert.equal((await worker.fetch("/fail")).status, 500);
+  assert.equal((await worker.fetch("/missing")).status, 404);
+
+  const ids = Array.from({ length: 40 }, (_, i) => i);
+  const together = await Promise.all(
+    ids.map(async (i) => {
+      if (i % 2) return (await proxy(`/${i}`)).text();
+      return (await worker.fetch(`/later?id=${i}`)).text();
+    }),
+  );
+  assert.deepEqual(together, ids.map((i) => (i % 2 ? `upstream /${i}` : `accepted ${i}`)));
+  for (const i of ids.filter((i) => i % 2 === 0)) {
+    assert.equal(await (await worker.fetch(`/kv?key=later-${i}`)).text(), `done ${i}`);
+  }
+  console.log("ok");
+} finally {
+  await worker.stop();
+  upstream.close();
+}
