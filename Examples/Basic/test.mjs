@@ -17,6 +17,8 @@ const proxy = (path) => worker.fetch(`/proxy?url=${encodeURIComponent(origin + p
 try {
   assert.equal(await (await worker.fetch("/?name=%E5%81%A5%E5%BA%B7")).text(), "Hello, 健康");
 
+  assert.equal(await (await worker.fetch("/variables")).text(), "GREETING");
+
   assert.equal((await worker.fetch("/kv?key=a")).status, 404);
   assert.equal((await worker.fetch("/kv?key=a", { method: "PUT", body: "値" })).status, 204);
   assert.equal(await (await worker.fetch("/kv?key=a")).text(), "値");

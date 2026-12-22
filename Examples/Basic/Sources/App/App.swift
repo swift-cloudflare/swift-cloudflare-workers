@@ -9,6 +9,9 @@ struct App: Worker {
     case (.get, "/"):
       return Response("\(try env.string("GREETING")), \(request.query("name") ?? "world")")
 
+    case (.get, "/variables"):
+      return Response(env.variables.keys.sorted().joined(separator: ","))
+
     case (.get, "/kv"):
       let key = request.query("key") ?? "default"
       guard let value = try await env.kv("CACHE").get(key) else { return Response("Not Found", status: .notFound) }

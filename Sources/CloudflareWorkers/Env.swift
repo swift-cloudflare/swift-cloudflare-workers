@@ -10,6 +10,17 @@ public struct Env {
     return value
   }
 
+  /// Every variable and secret whose value is text. It contains the secrets, so do not log it.
+  public var variables: [String: String] {
+    guard let names = try? JSObject.global.Object.object?.call("keys", [object]).object else { return [:] }
+    var variables: [String: String] = [:]
+    for index in 0..<Int(names.length.number ?? 0) {
+      guard let name = names[index].string, let value = object[name].string else { continue }
+      variables[name] = value
+    }
+    return variables
+  }
+
   public func kv(_ name: String) throws(WorkersError) -> KVNamespace {
     KVNamespace(object: try binding(name, providing: "getWithMetadata"))
   }

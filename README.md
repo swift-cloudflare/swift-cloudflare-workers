@@ -26,12 +26,21 @@ struct App: Worker {
 | | Workers |
 |---|---|
 | `Worker.fetch` | the `fetch` handler |
-| `Env.string`, `Env.kv`, `Env.service` | variables and secrets, KV, service bindings |
+| `Env.string`, `Env.variables`, `Env.kv`, `Env.service` | variables and secrets, KV, service bindings |
 | `Fetcher.global.fetch` | `fetch()` |
 | `ExecutionContext.waitUntil` | `ctx.waitUntil()` |
 | `Console` | Workers Logs |
 
 `Request` and `Response` are `Sendable` values built on [swift-http-types](https://github.com/apple/swift-http-types), which this library re-exports. There are no macros and no Foundation.
+
+## Configuration
+
+`env.variables` is a dictionary of every text variable and secret, so it works with [swift-configuration](https://github.com/apple/swift-configuration):
+
+```swift
+let config = ConfigReader(provider: EnvironmentVariablesProvider(environmentVariables: env.variables))
+let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
+```
 
 ## Limits
 
