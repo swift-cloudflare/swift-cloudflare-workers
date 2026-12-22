@@ -116,7 +116,7 @@ public struct Message {
 
 extension QueueContent {
   init?(_ value: JSValue) {
-    if let text = value.text {
+    if let text = value.string {
       self = .text(text)
     } else if let object = value.object, let bytes = try? binaryContents(of: object) {
       self = .bytes(bytes)

@@ -41,7 +41,7 @@ public struct Request: Sendable {
   /// The decoded value of a query parameter.
   public func query(_ name: String) -> String? {
     guard let url = try? JSObject.global.URL.function!.throws.new(url) else { return nil }
-    return try? url.searchParams.object?.call("get", [name]).text
+    return try? url.searchParams.object?.call("get", [name]).string
   }
 
   init(_ object: JSObject) async throws(WorkersError) {

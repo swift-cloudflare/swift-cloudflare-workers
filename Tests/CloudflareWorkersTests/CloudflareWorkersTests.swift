@@ -48,8 +48,7 @@ let memoryKV = """
     #expect(request.url == "https://example.test/a%20b?q=%E5%80%A4&q=2")
   }
 
-  // JavaScriptKit の .string で受け取らないのは、最初の NUL で切れ、%00 の後ろに置いた文字が
-  // 値の検証をすり抜けるため。 https://github.com/zunda-pixel/swift-cloudflare-workers/issues/9
+  // JavaScriptKit 0.65.0 までは最初の NUL で切れ、%00 の後ろに置いた文字が検証をすり抜けた。
   @Test func keepsWhatFollowsANULInAQuery() throws {
     let request = try Request(url: "https://example.test/?token=a%00%7B")
     #expect(request.query("token") == "a\0{")

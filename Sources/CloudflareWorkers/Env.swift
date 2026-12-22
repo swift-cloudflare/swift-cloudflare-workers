@@ -6,7 +6,7 @@ public struct Env {
 
   /// A variable or a secret.
   public func string(_ name: String) throws(WorkersError) -> String {
-    guard let value = object[name].text else { throw .missingBinding(name) }
+    guard let value = object[name].string else { throw .missingBinding(name) }
     return value
   }
 
@@ -15,7 +15,7 @@ public struct Env {
     guard let names = try? JSObject.global.Object.object?.call("keys", [object]).object else { return [:] }
     var variables: [String: String] = [:]
     for index in 0..<Int(names.length.number ?? 0) {
-      guard let name = names[index].string, let value = object[name].text else { continue }
+      guard let name = names[index].string, let value = object[name].string else { continue }
       variables[name] = value
     }
     return variables
