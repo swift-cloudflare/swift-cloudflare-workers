@@ -29,7 +29,9 @@ struct App: Worker {
 | `Env.string`, `Env.variables`, `Env.kv`, `Env.service` | variables and secrets, KV, service bindings |
 | `Worker.queue`, `Env.queue` | Queues: receiving and sending |
 | `Worker.scheduled` | cron triggers |
-| `Fetcher.global.fetch` | `fetch()` |
+| `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
+| `Env.rateLimiter` | rate limits |
+| `Fetcher.global.fetch` | `fetch()`, with a timeout and a limit on the response body |
 | `ExecutionContext.waitUntil` | `ctx.waitUntil()` |
 | `Console` | Workers Logs |
 
@@ -66,9 +68,29 @@ extension QueueContent {
 
 Returning acknowledges every message you did not retry. Throwing retries every message you did not acknowledge, so a message can arrive more than once.
 
+## Durable Objects
+
+```swift
+final class Counter: DurableObject {
+  let storage: DurableObjectStorage
+
+  init(storage: DurableObjectStorage, env: Env) { self.storage = storage }
+
+  func fetch(_ request: Request) async throws -> Response {
+    let next = (try storage.json("count").flatMap { Int($0) } ?? 0) + 1
+    try storage.putJSON("count", "\(next)")
+    return Response("\(next)")
+  }
+}
+```
+
+List the class in your Worker with `static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }`, export it from `worker/index.js` as the [example](Examples/Basic/worker/index.js) does, and add it to `wrangler.jsonc`. Then call it with `env.durableObjects(.counters).object(named: "a").fetch(request)`.
+
+Values are stored as JavaScript values, so a class written in JavaScript and one written in Swift can read the same storage.
+
 ## Names of bindings
 
-`env.kv`, `env.queue` and `env.service` each take their own type of name, so the name of a queue does not compile where a KV namespace is expected. A string literal works too: `env.queue("JOBS")`. Wrap a name you compute: `env.queue(Queue.Name(name))`.
+Each method of `env` that returns a binding takes its own type of name, so the name of a queue does not compile where a KV namespace is expected. A string literal works too: `env.queue("JOBS")`. Wrap a name you compute: `env.queue(Queue.Name(name))`.
 
 ## Configuration
 
@@ -81,8 +103,9 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Limits
 
-- Bodies are read into memory. There is no streaming and no WebSocket.
-- D1, R2, Durable Objects, rate limits and email handlers are not wrapped yet.
+- Bodies are read into memory. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413.
+- Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
+- D1, R2 and email handlers are not wrapped yet.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 

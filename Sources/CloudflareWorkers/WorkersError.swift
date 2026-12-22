@@ -7,6 +7,8 @@ public enum WorkersError: Error, Equatable, Sendable {
   case unexpectedValue(String)
   /// The runtime delivered an event that the Worker has no handler for.
   case unhandledEvent(String)
+  /// A body was longer than the limit, in bytes. The rest was not read.
+  case bodyTooLarge(limit: Int)
   /// The runtime threw a JavaScript error.
   case javaScript(name: String, message: String)
 

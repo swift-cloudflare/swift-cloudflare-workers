@@ -8,5 +8,8 @@
     "producers": [{ "binding": "JOBS", "queue": "jobs" }],
     "consumers": [{ "queue": "jobs", "max_batch_timeout": 1, "max_retries": 3 }]
   },
+  "durable_objects": { "bindings": [{ "name": "COUNTERS", "class_name": "Counter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }],
+  "ratelimits": [{ "name": "LIMITER", "namespace_id": "1", "simple": { "limit": 3, "period": 60 } }],
   "triggers": { "crons": ["*/5 * * * *"] }
 }

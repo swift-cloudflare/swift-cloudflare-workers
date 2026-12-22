@@ -45,11 +45,14 @@ public struct Request: Sendable {
   }
 
   init(_ object: JSObject) async throws(WorkersError) {
+    self.init(head: try Self.head(of: object), body: try await readBody(of: object, limit: nil))
+  }
+
+  static func head(of object: JSObject) throws(WorkersError) -> HTTPRequest {
     guard let url = object.url.string, let method = object.method.string.flatMap({ HTTPRequest.Method($0) }),
       let headers = object.headers.object
     else { throw .unexpectedValue("Request") }
-    let body = object.body.isNull || object.body.isUndefined ? [] : copyBytes(try await object.callAsync("arrayBuffer"))
-    try self.init(method: method, url: url, headers: HTTPFields(headers), body: body)
+    return try Request(method: method, url: url, headers: HTTPFields(headers)).head
   }
 
   func jsObject() throws(WorkersError) -> JSObject {

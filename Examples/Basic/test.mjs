@@ -62,6 +62,26 @@ try {
   assert.equal(await eventually("job-steady"), "attempt 1");
   assert.equal(await eventually("job-flaky"), "attempt 2");
 
+  const count = async (path, method = "POST") => worker.fetch(path, { method });
+  const counts = await Promise.all(ids.map(async () => Number(await (await count("/count?name=a")).text())));
+  assert.deepEqual(counts.sort((a, b) => a - b), ids.map((i) => i + 1));
+  assert.equal(await (await count("/count?name=b")).text(), "1");
+  assert.equal((await count("/count/fail?name=b")).status, 500);
+  assert.equal(await (await count("/count?name=b", "GET")).text(), "1");
+  assert.equal((await count("/count/later?name=b")).status, 202);
+  let total;
+  for (let i = 0; i < 40 && total !== "1001"; i++) {
+    total = await (await count("/count?name=b", "GET")).text();
+    if (total !== "1001") await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(total, "1001");
+
+  const statuses = [];
+  for (let i = 0; i < 5; i++) statuses.push((await worker.fetch("/limited?key=x")).status);
+  assert.ok(statuses.includes(200) && statuses.includes(429), String(statuses));
+  assert.equal((await worker.fetch("/slow?url=" + encodeURIComponent(origin + "/slow"))).status, 500);
+  assert.equal((await worker.fetch("/echo", { method: "POST", body: new Uint8Array(200_001) })).status, 413);
+
   const cron = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*%2F5+*+*+*+*");
   assert.equal(cron.status, 200);
   assert.equal(await eventually("cron"), "*/5 * * * *");

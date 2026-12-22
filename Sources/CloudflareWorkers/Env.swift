@@ -35,6 +35,14 @@ public struct Env {
     Fetcher(object: try binding(name.rawValue, providing: "fetch"))
   }
 
+  public func rateLimiter(_ name: RateLimiter.Name) throws(WorkersError) -> RateLimiter {
+    RateLimiter(object: try binding(name.rawValue, providing: "limit"))
+  }
+
+  public func durableObjects(_ name: DurableObjectNamespace.Name) throws(WorkersError) -> DurableObjectNamespace {
+    DurableObjectNamespace(object: try binding(name.rawValue, providing: "getByName"))
+  }
+
   private func binding(_ name: String, providing method: String) throws(WorkersError) -> JSObject {
     guard let binding = object[name].object, binding[method].function != nil else { throw .missingBinding(name) }
     return binding

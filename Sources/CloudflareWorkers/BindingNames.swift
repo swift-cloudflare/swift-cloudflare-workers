@@ -27,3 +27,23 @@ extension Fetcher {
     public init(stringLiteral value: String) { rawValue = value }
   }
 }
+
+extension RateLimiter {
+  /// The `name` of a rate limit in `wrangler.jsonc`. Add your own as static members to write `env.rateLimiter(.login)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
+
+extension DurableObjectNamespace {
+  /// The `name` of a Durable Object in `wrangler.jsonc`. Add your own as static members to write `env.durableObjects(.counters)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}

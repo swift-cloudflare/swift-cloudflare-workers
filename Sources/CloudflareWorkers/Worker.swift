@@ -1,10 +1,21 @@
-import HTTPTypes
+public import HTTPTypes
 import JavaScriptEventLoop
 import JavaScriptKit
 
 /// The entry point of a Worker. Mark the conforming type with `@main`.
 public protocol Worker: Sendable {
   init()
+
+  /// The Durable Objects of this Worker, by the class name in `wrangler.jsonc`.
+  static var durableObjects: [String: any DurableObject.Type] { get }
+
+  /// The longest body to read for this request, in bytes. `nil` means no limit, which is the default.
+  ///
+  /// This runs before the body is read. For a longer body, `responseToOversizedBody` answers instead of `fetch`.
+  func maximumBodySize(for request: HTTPRequest) -> Int?
+
+  /// The response to a request whose body is longer than `maximumBodySize`. The default is status 413 in plain text.
+  func responseToOversizedBody(for request: HTTPRequest) -> Response
 
   nonisolated(nonsending) func fetch(
     _ request: Request,
@@ -30,6 +41,14 @@ public protocol Worker: Sendable {
 }
 
 extension Worker {
+  public static var durableObjects: [String: any DurableObject.Type] { [:] }
+
+  public func maximumBodySize(for request: HTTPRequest) -> Int? { nil }
+
+  public func responseToOversizedBody(for request: HTTPRequest) -> Response {
+    Response("Content Too Large", status: .contentTooLarge)
+  }
+
   public nonisolated(nonsending) func queue(
     _ batch: MessageBatch,
     env: Env,
@@ -57,8 +76,14 @@ extension Worker {
       JSClosure.async { arguments throws(JSException) -> JSValue in
         let response: Response
         do {
-          let (request, env, context) = try unpack(arguments, event: "fetch")
-          response = try await worker.fetch(Request(request), env: env, context: context)
+          let (object, env, context) = try unpack(arguments, event: "fetch")
+          var request = Request(head: try Request.head(of: object))
+          do {
+            request.body = try await readBody(of: object, limit: worker.maximumBodySize(for: request.head))
+          } catch WorkersError.bodyTooLarge {
+            return .object(worker.responseToOversizedBody(for: request.head).jsObject())
+          }
+          response = try await worker.fetch(request, env: env, context: context)
         } catch {
           Console.error("Uncaught error: \(error)")
           return .object(Response("Internal Server Error", status: .internalServerError).jsObject())
@@ -85,6 +110,17 @@ extension Worker {
         }
         return .undefined
       })
+    handlers["durableObject"] = .object(
+      JSClosure { arguments in
+        guard arguments.count >= 4, let name = arguments[0].string, let type = durableObjects[name],
+          let storage = arguments[1].object?["storage"].object, let env = arguments[2].object,
+          let transact = arguments[3].function
+        else {
+          Console.error("No Durable Object named \(arguments.first?.string ?? "")")
+          return .undefined
+        }
+        return .object(type.jsObject(storage: DurableObjectStorage(object: storage, transact: transact), env: Env(object: env)))
+      })
     return handlers
   }
 }
@@ -96,7 +132,7 @@ private func unpack(_ arguments: [JSValue], event: String) throws(WorkersError) 
   return (subject, Env(object: env), ExecutionContext(object: context))
 }
 
-private func report(_ error: any Error, event: String) -> JSException {
+func report(_ error: any Error, event: String) -> JSException {
   let message = "Uncaught error in \(event): \(error)"
   Console.error(message)
   return JSException(message: message)

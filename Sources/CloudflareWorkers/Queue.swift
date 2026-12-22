@@ -25,6 +25,16 @@ public struct Queue {
     _ = try await object.callAsync("send", [message.body, options])
   }
 
+  public func metrics() async throws(WorkersError) -> QueueMetrics {
+    guard let metrics = try await object.callAsync("metrics").object, let count = metrics["backlogCount"].number,
+      let bytes = metrics["backlogBytes"].number
+    else { throw .unexpectedValue("metrics") }
+    return QueueMetrics(
+      backlogCount: Int64(count), backlogBytes: Int64(bytes),
+      oldestMessageTimestampMilliseconds: try metrics["oldestMessageTimestamp"].object?.call("getTime").number
+        .flatMap { Int64(exactly: $0.rounded()) })
+  }
+
   /// The runtime accepts up to 100 messages at once.
   public func sendBatch(_ contents: [QueueContent], delaySeconds: Int? = nil) async throws(WorkersError) {
     let messages = JSObject.global.Array.function!.new()
@@ -34,6 +44,14 @@ public struct Queue {
     }
     _ = try await object.callAsync("sendBatch", [messages, makeObject(["delaySeconds": delaySeconds])])
   }
+}
+
+/// How many messages wait in a queue.
+public struct QueueMetrics: Sendable, Equatable {
+  public let backlogCount: Int64
+  public let backlogBytes: Int64
+  /// When the oldest waiting message was sent, in milliseconds since 1970.
+  public let oldestMessageTimestampMilliseconds: Int64?
 }
 
 /// Messages delivered together from one queue.

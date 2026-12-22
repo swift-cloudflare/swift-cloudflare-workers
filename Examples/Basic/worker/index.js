@@ -1,3 +1,4 @@
+import { DurableObject } from "cloudflare:workers";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./generated/instantiate.js";
 import module from "./generated/App.wasm";
@@ -21,6 +22,33 @@ async function handle(event, ...args) {
   await boot();
   return globalThis.__swiftWorker[event](...args);
 }
+
+const transact = (storage, body) =>
+  storage.transactionSync(() => {
+    const error = body();
+    if (error) throw error;
+  });
+
+function durableObject(name) {
+  return class extends DurableObject {
+    #instance;
+
+    #start() {
+      this.#instance ??= boot().then(() => globalThis.__swiftWorker.durableObject(name, this.ctx, this.env, transact));
+      return this.#instance;
+    }
+
+    async fetch(request) {
+      return (await this.#start()).fetch(request);
+    }
+
+    async alarm() {
+      await (await this.#start()).alarm();
+    }
+  };
+}
+
+export const Counter = durableObject("Counter");
 
 export default {
   fetch: (request, env, context) => handle("fetch", request, env, context),
