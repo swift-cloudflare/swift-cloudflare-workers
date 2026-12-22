@@ -93,8 +93,8 @@ extension QueueContent {
   init(_ value: JSValue) throws(WorkersError) {
     if let text = value.string {
       self = .text(text)
-    } else if let object = value.object, try isBinary(object) {
-      self = .bytes(copyBytes(value))
+    } else if let object = value.object, let bytes = try binaryContents(of: object) {
+      self = .bytes(bytes)
     } else if let json = try JSObject.global.JSON.object?.call("stringify", [value]).string {
       self = .json(json)
     } else {
@@ -113,8 +113,10 @@ extension QueueContent {
   }
 }
 
-private func isBinary(_ object: JSObject) throws(WorkersError) -> Bool {
-  guard let buffer = JSObject.global.ArrayBuffer.object else { return false }
-  if object.isInstanceOf(buffer) { return true }
-  return try buffer.call("isView", [object]).boolean == true
+private func binaryContents(of object: JSObject) throws(WorkersError) -> [UInt8]? {
+  guard let arrayBuffer = JSObject.global.ArrayBuffer.object else { return nil }
+  if object.isInstanceOf(arrayBuffer) { return copyBytes(object.jsValue) }
+  guard try arrayBuffer.call("isView", [object]).boolean == true else { return nil }
+  let view = JSUint8Array.constructor!.new(object["buffer"], object["byteOffset"], object["byteLength"])
+  return copyBytes(view.jsValue)
 }

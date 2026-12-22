@@ -191,6 +191,18 @@ func batch(_ bodies: String) -> JSObject {
     #expect(batch.messages[1].timestampMilliseconds == 1_700_000_000_001)
   }
 
+  // new Uint8Array(view) で写さないのは、要素を 1 つずつ 8 ビットに変換して上位のバイトを捨て、
+  // DataView では空になるため。
+  @Test func readsTheUnderlyingBytesOfAnyView() throws {
+    let batch = try MessageBatch(batch("""
+      (() => {
+        const { buffer } = new Uint8Array([0, 0, 1, 2, 3, 4, 0, 0]);
+        return [new Uint16Array(buffer, 2, 2), new DataView(buffer, 3, 2), new Uint8Array(buffer, 5, 1), new DataView(buffer, 8)];
+      })()
+      """))
+    #expect(batch.messages.map(\.content) == [.bytes([1, 2, 3, 4]), .bytes([2, 3]), .bytes([4]), .bytes([])])
+  }
+
   @Test func acknowledgesAndRetriesEachMessage() async throws {
     let object = batch(#"["done", "retry"]"#)
     _ = try await deliver(Recorder(), "queue", object)
