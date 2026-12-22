@@ -132,10 +132,22 @@ let memoryKV = """
 
   @Test func callsAServiceBinding() async throws {
     let env = Env(object: evaluate(#"{ API: { async fetch(r) { return new Response(r.method + " " + await r.text(), { status: 201 }); } } }"#))
-    let response = try await env.service("API").fetch(Request(method: .post, url: "https://api.test/", body: Array("x".utf8)))
+    let response = try await env.service(.api).fetch(Request(method: .post, url: "https://api.test/", body: Array("x".utf8)))
     #expect(response.status == .created)
     #expect(response.text == "POST x")
   }
+}
+
+extension KVNamespace.Name {
+  static let store: Self = "KV"
+}
+
+extension Queue.Name {
+  static let jobs: Self = "Q"
+}
+
+extension Fetcher.Name {
+  static let api: Self = "API"
 }
 
 struct Failure: Error {}
@@ -158,7 +170,7 @@ struct Recorder: Worker {
   }
 
   func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
-    try await env.kv("KV").put(event.cron, "\(event.scheduledTimeMilliseconds)")
+    try await env.kv(.store).put(event.cron, "\(event.scheduledTimeMilliseconds)")
   }
 }
 
@@ -251,13 +263,13 @@ func batch(_ bodies: String) -> JSObject {
           async sendBatch(m, o) { sent.push(`batch(${m.map((x) => show(x.body, x.contentType)).join("|")})${o.delaySeconds ?? ""}`); } } };
       })()
       """))
-    let queue = try env.queue("Q")
+    let queue = try env.queue(.jobs)
     try await queue.send("a")
     try await queue.send(.bytes([1, 2]), delaySeconds: 9)
     try await queue.sendBatch([.json(#"{"b":1}"#), .text("c")], delaySeconds: 3)
     #expect(env.object.summary!().string == #"text:"a" bytes:[1,2]9 batch(json:{"b":1}|text:"c")3"#)
     await #expect(throws: WorkersError.self) { try await queue.send(.json("{")) }
-    #expect(throws: WorkersError.missingBinding("NONE")) { _ = try env.queue("NONE") }
+    #expect(throws: WorkersError.missingBinding("NONE")) { _ = try env.queue(Queue.Name("NONE")) }
   }
 }
 
