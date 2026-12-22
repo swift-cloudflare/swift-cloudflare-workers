@@ -59,7 +59,7 @@ public struct Request: Sendable {
     let options = makeObject([
       "method": head.method.rawValue,
       "headers": head.headerFields.jsArray(),
-      "body": body.isEmpty ? nil : JSUint8Array(body),
+      "body": body.isEmpty ? nil : JSUint8Array(body).jsValue,
       "redirect": "manual",
     ])
     do {

@@ -85,7 +85,7 @@ extension Worker {
           }
           response = try await worker.fetch(request, env: env, context: context)
         } catch {
-          Console.error("Uncaught error: \(error)")
+          Console.error("Uncaught error: \(describe(error))")
           return .object(Response("Internal Server Error", status: .internalServerError).jsObject())
         }
         return .object(response.jsObject())
@@ -119,7 +119,8 @@ extension Worker {
           Console.error("No Durable Object named \(arguments.first?.string ?? "")")
           return .undefined
         }
-        return .object(type.jsObject(storage: DurableObjectStorage(object: storage, transact: transact), env: Env(object: env)))
+        let instance = type.init(storage: DurableObjectStorage(object: storage, transact: transact), env: Env(object: env))
+        return .object(CloudflareWorkers.handlers(for: instance, named: name))
       })
     return handlers
   }
@@ -133,7 +134,7 @@ private func unpack(_ arguments: [JSValue], event: String) throws(WorkersError) 
 }
 
 func report(_ error: any Error, event: String) -> JSException {
-  let message = "Uncaught error in \(event): \(error)"
+  let message = "Uncaught error in \(event): \(describe(error))"
   Console.error(message)
   return JSException(message: message)
 }

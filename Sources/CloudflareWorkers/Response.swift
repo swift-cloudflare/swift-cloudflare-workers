@@ -37,12 +37,12 @@ public struct Response: Sendable {
 
   func jsObject() -> JSObject {
     let allowsBody = ![101, 204, 205, 304].contains(status.code)
-    let content: any ConvertibleToJSValue = allowsBody && !body.isEmpty ? JSUint8Array(body) : JSValue.null
+    let content: JSValue = allowsBody && !body.isEmpty ? JSUint8Array(body).jsValue : .null
     let options = makeObject(["status": status.code, "headers": headers.jsArray()])
     do {
       return try JSObject.global.Response.function!.throws.new(content, options)
     } catch {
-      Console.error("Invalid response: \(error)")
+      Console.error("Invalid response: \(describe(error))")
       return JSObject.global.Response.function!.new(JSValue.null, makeObject(["status": 500]))
     }
   }

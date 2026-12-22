@@ -21,30 +21,30 @@ extension DurableObject {
   public nonisolated(nonsending) func alarm() async throws {
     throw WorkersError.unhandledEvent("alarm")
   }
+}
 
-  static func jsObject(storage: DurableObjectStorage, env: Env) -> JSObject {
-    let instance = Self(storage: storage, env: env)
-    let handlers = JSObject()
-    handlers["fetch"] = .object(
-      JSClosure.async { arguments throws(JSException) -> JSValue in
-        do {
-          guard let request = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
-          return .object(try await instance.fetch(Request(request)).jsObject())
-        } catch {
-          throw report(error, event: "\(Self.self).fetch")
-        }
-      })
-    handlers["alarm"] = .object(
-      JSClosure.async { _ throws(JSException) -> JSValue in
-        do {
-          try await instance.alarm()
-        } catch {
-          throw report(error, event: "\(Self.self).alarm")
-        }
-        return .undefined
-      })
-    return handlers
-  }
+/// Calls only requirements of the protocol, because Embedded Swift cannot call its extensions on an existential.
+func handlers(for instance: any DurableObject, named name: String) -> JSObject {
+  let handlers = JSObject()
+  handlers["fetch"] = .object(
+    JSClosure.async { arguments throws(JSException) -> JSValue in
+      do {
+        guard let request = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
+        return .object(try await instance.fetch(Request(request)).jsObject())
+      } catch {
+        throw report(error, event: "\(name).fetch")
+      }
+    })
+  handlers["alarm"] = .object(
+    JSClosure.async { _ throws(JSException) -> JSValue in
+      do {
+        try await instance.alarm()
+      } catch {
+        throw report(error, event: "\(name).alarm")
+      }
+      return .undefined
+    })
+  return handlers
 }
 
 /// The Durable Objects of one class.
@@ -91,7 +91,7 @@ public struct DurableObjectStorage {
         let closure = JSOneshotClosure { _ in
           let outcome = Result { try body() }
           result = outcome
-          if case .failure(let error) = outcome { return JSError(message: "\(error)").jsValue }
+          if case .failure(let error) = outcome { return JSError(message: "\(describe(error))").jsValue }
           return .undefined
         }
         _ = try transact.throws(object, closure)

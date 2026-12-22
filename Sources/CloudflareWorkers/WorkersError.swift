@@ -16,3 +16,37 @@ public enum WorkersError: Error, Equatable, Sendable {
     self = .javaScript(name: thrown.object?.name.string ?? "Error", message: thrown.object?.message.string ?? "\(thrown)")
   }
 }
+
+extension WorkersError: CustomStringConvertible {
+  // Spelled out because Embedded Swift does not generate it.
+  public var description: String {
+    switch self {
+    case .missingBinding(let name): "missingBinding(\"\(name)\")"
+    case .unexpectedValue(let name): "unexpectedValue(\"\(name)\")"
+    case .unhandledEvent(let name): "unhandledEvent(\"\(name)\")"
+    case .bodyTooLarge(let limit): "bodyTooLarge(limit: \(limit))"
+    case .javaScript(let name, let message): "javaScript(name: \"\(name)\", message: \"\(message)\")"
+    }
+  }
+}
+
+/// An error with a text for the log. In Embedded Swift the library cannot print your own error types, so throw this one
+/// from `fetch`, `queue`, `scheduled` or `alarm` to keep the text.
+public struct DescribedError: Error, Equatable, Sendable, CustomStringConvertible {
+  public let description: String
+
+  public init(_ description: String) {
+    self.description = description
+  }
+}
+
+func describe(_ error: any Error) -> String {
+  #if hasFeature(Embedded)
+  if let error = error as? DescribedError { return error.description }
+  if let error = error as? WorkersError { return error.description }
+  if let error = error as? JSException { return "JSException(\(error.thrownValue))" }
+  return "unknown error"
+  #else
+  return "\(error)"
+  #endif
+}
