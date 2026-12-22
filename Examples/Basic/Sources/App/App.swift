@@ -4,6 +4,9 @@ struct NotAllowed: Error {}
 
 @main
 struct App: Worker {
+  static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }
+  static var maximumBodySize: Int? { 200_000 }
+
   func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response {
     switch (request.method, request.path) {
     case (.get, "/"):
@@ -38,6 +41,17 @@ struct App: Worker {
       try await env.queue(.jobs).send(.text(request.text))
       return Response("queued", status: .accepted)
 
+    case (.post, "/count"), (.post, "/count/fail"), (.post, "/count/later"), (.get, "/count"):
+      let counter = try env.durableObjects(.counters).object(named: request.query("name") ?? "default")
+      return try await counter.fetch(request)
+
+    case (.get, "/limited"):
+      return Response(status: try await env.rateLimiter(.limiter).allows(request.query("key") ?? "") ? .ok : .tooManyRequests)
+
+    case (.get, "/slow"):
+      let upstream = try Request(url: request.query("url") ?? "")
+      return try await Fetcher.global.fetch(upstream, timeout: .milliseconds(10), maximumBodySize: 100)
+
     case (.get, "/fail"):
       throw NotAllowed()
 
@@ -66,6 +80,14 @@ struct App: Worker {
 
 extension KVNamespace.Name {
   static let cache: Self = "CACHE"
+}
+
+extension DurableObjectNamespace.Name {
+  static let counters: Self = "COUNTERS"
+}
+
+extension RateLimiter.Name {
+  static let limiter: Self = "LIMITER"
 }
 
 extension Queue.Name {

@@ -26,12 +26,12 @@ public struct Response: Sendable {
   }
   public var text: String { String(decoding: body, as: UTF8.self) }
 
-  init(_ object: JSObject) async throws(WorkersError) {
+  init(_ object: JSObject, maximumBodySize: Int? = nil) async throws(WorkersError) {
     guard let status = object.status.number, let headers = object.headers.object else {
       throw .unexpectedValue("Response")
     }
     let fields = try HTTPFields(headers)
-    let body = copyBytes(try await object.callAsync("arrayBuffer"))
+    let body = try await readBody(of: object, limit: maximumBodySize)
     self.init(status: HTTPResponse.Status(code: Int(status)), headers: fields, body: body)
   }
 
