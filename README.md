@@ -52,7 +52,7 @@ func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async thr
 }
 
 func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
-  try await env.queue("JOBS").send(.text("cleanup"))
+  try await env.queue("JOBS").send("cleanup")
 }
 ```
 
