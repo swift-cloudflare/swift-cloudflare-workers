@@ -26,13 +26,12 @@ public struct Queue {
   }
 
   public func metrics() async throws(WorkersError) -> QueueMetrics {
-    guard let metrics = try await object.callAsync("metrics").object, let count = metrics["backlogCount"].number,
-      let bytes = metrics["backlogBytes"].number
+    guard let metrics = try await object.callAsync("metrics").object, let count = metrics["backlogCount"].integer,
+      let bytes = metrics["backlogBytes"].integer
     else { throw .unexpectedValue("metrics") }
     return QueueMetrics(
-      backlogCount: Int64(count), backlogBytes: Int64(bytes),
-      oldestMessageTimestampMilliseconds: try metrics["oldestMessageTimestamp"].object?.call("getTime").number
-        .flatMap { Int64(exactly: $0.rounded()) })
+      backlogCount: count, backlogBytes: bytes,
+      oldestMessageTimestampMilliseconds: try metrics["oldestMessageTimestamp"].object?.call("getTime").integer)
   }
 
   /// The runtime accepts up to 100 messages at once.
@@ -86,21 +85,22 @@ public struct MessageBatch {
 public struct Message {
   let object: JSObject
   public let id: String
-  public let content: QueueContent
+  /// `nil` when the sender used a JavaScript value that JSON cannot represent, such as a `BigInt`.
+  public let content: QueueContent?
   /// Starts at 1 and grows each time the message is delivered.
   public let attempts: Int
   /// When the message was sent, in milliseconds since 1970.
   public let timestampMilliseconds: Int64
 
   init(_ object: JSObject) throws(WorkersError) {
-    guard let id = object["id"].string, let attempts = object["attempts"].number,
-      let timestamp = try object["timestamp"].object?.call("getTime").number
+    guard let id = object["id"].string, let attempts = object["attempts"].integer.flatMap({ Int(exactly: $0) }),
+      let timestamp = try object["timestamp"].object?.call("getTime").integer
     else { throw .unexpectedValue("Message") }
     self.object = object
     self.id = id
-    self.attempts = Int(attempts)
-    timestampMilliseconds = Int64(timestamp)
-    content = try QueueContent(object["body"])
+    self.attempts = attempts
+    timestampMilliseconds = timestamp
+    content = QueueContent(object["body"])
   }
 
   /// Marks the message as done, so that it is not delivered again even if the handler throws later.
@@ -115,15 +115,15 @@ public struct Message {
 }
 
 extension QueueContent {
-  init(_ value: JSValue) throws(WorkersError) {
-    if let text = value.string {
+  init?(_ value: JSValue) {
+    if let text = value.text {
       self = .text(text)
-    } else if let object = value.object, let bytes = try binaryContents(of: object) {
+    } else if let object = value.object, let bytes = try? binaryContents(of: object) {
       self = .bytes(bytes)
-    } else if let json = try JSObject.global.JSON.object?.call("stringify", [value]).string {
+    } else if let json = try? JSObject.global.JSON.object?.call("stringify", [value]).string {
       self = .json(json)
     } else {
-      throw .unexpectedValue("Message.body")
+      return nil
     }
   }
 

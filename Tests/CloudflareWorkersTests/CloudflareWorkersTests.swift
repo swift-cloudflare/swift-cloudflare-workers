@@ -48,6 +48,13 @@ let memoryKV = """
     #expect(request.url == "https://example.test/a%20b?q=%E5%80%A4&q=2")
   }
 
+  // JavaScriptKit の .string で受け取らないのは、最初の NUL で切れ、%00 の後ろに置いた文字が
+  // 値の検証をすり抜けるため。 https://github.com/zunda-pixel/swift-cloudflare-workers/issues/9
+  @Test func keepsWhatFollowsANULInAQuery() throws {
+    let request = try Request(url: "https://example.test/?token=a%00%7B")
+    #expect(request.query("token") == "a\0{")
+  }
+
   @Test func refusesAnInvalidURL() {
     #expect(throws: WorkersError.self) { _ = try Request(url: "not a url") }
   }
@@ -98,6 +105,16 @@ let memoryKV = """
     #expect(try await kv.bytes("b") == [0, 255, 7])
     try await kv.delete("a")
     #expect(try await kv.get("a") == nil)
+  }
+
+  @Test func keepsWhatFollowsANULInText() async throws {
+    let env = Env(object: evaluate(#"{ KV: \#(memoryKV), TEXT: "a\u0000b" }"#))
+    let kv = try env.kv("KV")
+    try await kv.put("k\0ey", "a\0b")
+    #expect(try await kv.get("k\0ey") == "a\0b")
+    #expect(try await kv.list().names == ["k\0ey"])
+    #expect(try env.string("TEXT") == "a\0b")
+    #expect(env.variables == ["TEXT": "a\0b"])
   }
 
   @Test func listsPageByPage() async throws {
@@ -225,6 +242,25 @@ func batch(_ bodies: String) -> JSObject {
     #expect(interpolated == .text("cleanup-7"))
     let batch = try MessageBatch(batch(#"["flaky"]"#))
     #expect(batch.messages[0].content == "flaky")
+  }
+
+  // 読めない中身を失敗にしないのは、1 件のために同時に届いたすべてのメッセージが再配信され、
+  // 何度届いても処理できないため。
+  @Test func deliversTheRestOfABatchWithAnUnreadableBody() throws {
+    let batch = try MessageBatch(batch(#"["a", undefined, 1n, (() => { const o = {}; o.o = o; return o; })(), "b\u0000c"]"#))
+    #expect(batch.messages.map(\.content) == ["a", nil, nil, nil, "b\0c"])
+  }
+
+  @Test(arguments: ["NaN", "Infinity", "1e300"]) func refusesNumbersThatAreNotIntegers(number: String) async throws {
+    let queue = Queue(object: evaluate("{ async metrics() { return { backlogCount: \(number), backlogBytes: 0 }; } }"))
+    await #expect(throws: WorkersError.unexpectedValue("metrics")) { _ = try await queue.metrics() }
+    let message = "{ id: 'm', timestamp: new Date(0), attempts: \(number), body: '' }"
+    #expect(throws: WorkersError.unexpectedValue("Message")) {
+      _ = try MessageBatch(evaluate("{ queue: 'jobs', messages: [\(message)] }"))
+    }
+    #expect(throws: WorkersError.unexpectedValue("ScheduledEvent")) {
+      _ = try ScheduledEvent(evaluate("{ cron: '* * * * *', scheduledTime: \(number) }"))
+    }
   }
 
   @Test func acknowledgesAndRetriesEachMessage() async throws {

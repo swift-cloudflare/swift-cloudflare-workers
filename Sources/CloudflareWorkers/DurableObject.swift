@@ -112,7 +112,7 @@ public struct DurableObjectStorage {
   }
 
   public func alarmMilliseconds() async throws(WorkersError) -> Int64? {
-    try await object.callAsync("getAlarm").number.map { Int64($0) }
+    try await object.callAsync("getAlarm").integer
   }
 
   public func deleteAlarm() async throws(WorkersError) {
