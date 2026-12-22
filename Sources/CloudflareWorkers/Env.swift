@@ -21,18 +21,18 @@ public struct Env {
     return variables
   }
 
-  public func kv(_ name: String) throws(WorkersError) -> KVNamespace {
-    KVNamespace(object: try binding(name, providing: "getWithMetadata"))
+  public func kv(_ name: KVNamespace.Name) throws(WorkersError) -> KVNamespace {
+    KVNamespace(object: try binding(name.rawValue, providing: "getWithMetadata"))
   }
 
   /// A queue this Worker sends to.
-  public func queue(_ name: String) throws(WorkersError) -> Queue {
-    Queue(object: try binding(name, providing: "sendBatch"))
+  public func queue(_ name: Queue.Name) throws(WorkersError) -> Queue {
+    Queue(object: try binding(name.rawValue, providing: "sendBatch"))
   }
 
   /// A service binding to another Worker.
-  public func service(_ name: String) throws(WorkersError) -> Fetcher {
-    Fetcher(object: try binding(name, providing: "fetch"))
+  public func service(_ name: Fetcher.Name) throws(WorkersError) -> Fetcher {
+    Fetcher(object: try binding(name.rawValue, providing: "fetch"))
   }
 
   private func binding(_ name: String, providing method: String) throws(WorkersError) -> JSObject {

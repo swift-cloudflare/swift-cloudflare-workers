@@ -1,0 +1,29 @@
+extension KVNamespace {
+  /// The `binding` of a KV namespace in `wrangler.jsonc`. Add your own as static members to write `env.kv(.cache)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
+
+extension Queue {
+  /// The `binding` of a queue producer in `wrangler.jsonc`. Add your own as static members to write `env.queue(.jobs)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
+
+extension Fetcher {
+  /// The `binding` of a service in `wrangler.jsonc`. Add your own as static members to write `env.service(.api)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}

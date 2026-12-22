@@ -52,11 +52,23 @@ func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async thr
 }
 
 func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
-  try await env.queue("JOBS").send("cleanup")
+  try await env.queue(.jobs).send(.cleanup)
+}
+
+extension Queue.Name {
+  static let jobs: Self = "JOBS"
+}
+
+extension QueueContent {
+  static let cleanup: Self = "cleanup"
 }
 ```
 
 Returning acknowledges every message you did not retry. Throwing retries every message you did not acknowledge, so a message can arrive more than once.
+
+## Names of bindings
+
+`env.kv`, `env.queue` and `env.service` each take their own type of name, so the name of a queue does not compile where a KV namespace is expected. A string literal works too: `env.queue("JOBS")`. Wrap a name you compute: `env.queue(Queue.Name(name))`.
 
 ## Configuration
 
