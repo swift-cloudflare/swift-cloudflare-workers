@@ -28,6 +28,9 @@ jobs:
   example:
     runs-on: ubuntu-latest
     container: swift:6.4.4
+    strategy:
+      matrix:
+        variant: ["", -embedded]
     defaults:
       run:
         working-directory: Examples/Basic
@@ -39,4 +42,6 @@ jobs:
       - run: swift sdk install "$SWIFT_SDK_URL" --checksum "$SWIFT_SDK_CHECKSUM"
       - run: npm ci
       - run: npm run build
+        env:
+          SWIFT_SDK: ${{ env.SWIFT_SDK }}${{ matrix.variant }}
       - run: npm test

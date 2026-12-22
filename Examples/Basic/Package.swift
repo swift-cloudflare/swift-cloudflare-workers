@@ -14,12 +14,15 @@ let settings: [SwiftSetting] = [
   .treatAllWarnings(as: .error),
 ]
 
+let isEmbedded = Context.environment["SWIFT_SDK"]?.hasSuffix("-embedded") == true
+
 let package = Package(
   name: "Basic",
   platforms: [.macOS(.v15)],
   dependencies: [
     .package(name: "swift-cloudflare-workers", path: "../.."),
-    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", from: "0.65.0"),
+    // Embedded Swift needs commits that no release has yet.
+    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
   ],
   targets: [
     .executableTarget(
@@ -27,7 +30,8 @@ let package = Package(
       dependencies: [
         .product(name: "CloudflareWorkers", package: "swift-cloudflare-workers")
       ],
-      swiftSettings: settings
+      swiftSettings: settings,
+      linkerSettings: isEmbedded ? [.linkedLibrary("swiftUnicodeDataTables")] : []
     )
   ]
 )

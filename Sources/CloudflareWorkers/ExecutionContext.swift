@@ -10,7 +10,7 @@ public struct ExecutionContext {
       do {
         try await operation()
       } catch {
-        Console.error("Uncaught error in waitUntil: \(error)")
+        Console.error("Uncaught error in waitUntil: \(describe(error))")
       }
     }
     _ = try object.call("waitUntil", [promise])

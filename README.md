@@ -117,7 +117,19 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
 ```
 
-The example is about 5 MB. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
+The example is about 5 MB, or 0.3 MB with Embedded Swift. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
+
+## Embedded Swift
+
+Embedded Swift makes the module much smaller, and the API is the same. It needs a commit of JavaScriptKit after 0.65.0, so depend on its `main` branch until the next release:
+
+```swift
+.package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main")
+```
+
+Link the Unicode tables with `linkerSettings: [.linkedLibrary("swiftUnicodeDataTables")]`, and build with `--swift-sdk swift-6.4.4-RELEASE_wasm-embedded`. The example does both when you run `SWIFT_SDK=swift-6.4.4-RELEASE_wasm-embedded npm run build`.
+
+Embedded Swift has no key paths, no `Codable` and no casts to protocols. The log shows `unknown error` for your own error types, so throw `DescribedError` where the text matters.
 
 ## Development
 
