@@ -5,7 +5,8 @@ struct NotAllowed: Error {}
 @main
 struct App: Worker {
   static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }
-  static var maximumBodySize: Int? { 200_000 }
+
+  func maximumBodySize(for request: HTTPRequest) -> Int? { 200_000 }
 
   func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response {
     switch (request.method, request.path) {

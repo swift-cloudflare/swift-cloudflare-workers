@@ -1,4 +1,4 @@
-import HTTPTypes
+public import HTTPTypes
 import JavaScriptEventLoop
 import JavaScriptKit
 
@@ -9,8 +9,13 @@ public protocol Worker: Sendable {
   /// The Durable Objects of this Worker, by the class name in `wrangler.jsonc`.
   static var durableObjects: [String: any DurableObject.Type] { get }
 
-  /// The longest request body to read, in bytes. A longer one gets status 413 before `fetch` runs. `nil` means no limit.
-  static var maximumBodySize: Int? { get }
+  /// The longest body to read for this request, in bytes. `nil` means no limit, which is the default.
+  ///
+  /// This runs before the body is read. For a longer body, `responseToOversizedBody` answers instead of `fetch`.
+  func maximumBodySize(for request: HTTPRequest) -> Int?
+
+  /// The response to a request whose body is longer than `maximumBodySize`. The default is status 413 in plain text.
+  func responseToOversizedBody(for request: HTTPRequest) -> Response
 
   nonisolated(nonsending) func fetch(
     _ request: Request,
@@ -38,7 +43,11 @@ public protocol Worker: Sendable {
 extension Worker {
   public static var durableObjects: [String: any DurableObject.Type] { [:] }
 
-  public static var maximumBodySize: Int? { nil }
+  public func maximumBodySize(for request: HTTPRequest) -> Int? { nil }
+
+  public func responseToOversizedBody(for request: HTTPRequest) -> Response {
+    Response("Content Too Large", status: .contentTooLarge)
+  }
 
   public nonisolated(nonsending) func queue(
     _ batch: MessageBatch,
@@ -67,11 +76,14 @@ extension Worker {
       JSClosure.async { arguments throws(JSException) -> JSValue in
         let response: Response
         do {
-          let (request, env, context) = try unpack(arguments, event: "fetch")
-          response = try await worker.fetch(
-            Request(request, maximumBodySize: maximumBodySize), env: env, context: context)
-        } catch WorkersError.bodyTooLarge(limit: maximumBodySize) {
-          return .object(Response("Content Too Large", status: .contentTooLarge).jsObject())
+          let (object, env, context) = try unpack(arguments, event: "fetch")
+          var request = Request(head: try Request.head(of: object))
+          do {
+            request.body = try await readBody(of: object, limit: worker.maximumBodySize(for: request.head))
+          } catch WorkersError.bodyTooLarge {
+            return .object(worker.responseToOversizedBody(for: request.head).jsObject())
+          }
+          response = try await worker.fetch(request, env: env, context: context)
         } catch {
           Console.error("Uncaught error: \(error)")
           return .object(Response("Internal Server Error", status: .internalServerError).jsObject())

@@ -103,7 +103,7 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Limits
 
-- Bodies are read into memory. There is no streaming and no WebSocket. Set `Worker.maximumBodySize` to refuse long requests with status 413.
+- Bodies are read into memory. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413.
 - Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
 - D1, R2 and email handlers are not wrapped yet.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.

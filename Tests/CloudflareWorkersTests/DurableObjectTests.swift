@@ -38,7 +38,10 @@ final class Counter: DurableObject {
 
 struct Counting: Worker {
   static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }
-  static var maximumBodySize: Int? { 4 }
+
+  func maximumBodySize(for request: HTTPRequest) -> Int? { request.path == "/long" ? 8 : 4 }
+
+  func responseToOversizedBody(for request: HTTPRequest) -> Response { Response(request.path ?? "", status: .contentTooLarge) }
 
   func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response { Response(request.text) }
 }
@@ -116,12 +119,14 @@ struct Counting: Worker {
     #expect(try await Response(evaluate("new Response(null)"), maximumBodySize: 1).body == [])
   }
 
-  @Test func refusesALongRequestBeforeTheHandler() async throws {
+  @Test func limitsTheBodyOfEachRequest() async throws {
     let fetch = Counting.handlers(for: Counting())["fetch"].function!
-    for (body, status) in [("1234", 200), ("12345", 413)] {
-      let request = evaluate(#"new Request("https://w.test/", { method: "POST", body: "\#(body)" })"#)
+    let cases = [("/", "1234", 200, "1234"), ("/", "12345", 413, "/"), ("/long", "12345", 200, "12345"), ("/long", "123456789", 413, "/long")]
+    for (path, body, status, answer) in cases {
+      let request = evaluate(#"new Request("https://w.test\#(path)", { method: "POST", body: "\#(body)" })"#)
       let response = try await JSPromise(from: fetch(request, JSObject(), JSObject()))!.value().object!
       #expect(response.status.number == Double(status))
+      #expect(try await Response(response).text == answer)
     }
   }
 
