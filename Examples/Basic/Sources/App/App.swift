@@ -49,16 +49,26 @@ struct App: Worker {
   func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async throws {
     let cache = try env.kv("CACHE")
     for message in batch.messages {
-      guard case .text(let job) = message.content else { continue }
-      if job == "flaky" && message.attempts == 1 {
+      guard case .text(let name) = message.content else { continue }
+      let job = Job(name)
+      if job == .flaky && message.attempts == 1 {
         try message.retry()
         continue
       }
-      try await cache.put("job-\(job)", "attempt \(message.attempts)")
+      try await cache.put("job-\(job.name)", "attempt \(message.attempts)")
     }
   }
 
   func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
     try await env.kv("CACHE").put("cron", event.cron)
   }
+}
+
+struct Job: ExpressibleByStringLiteral, Equatable {
+  let name: String
+
+  init(_ name: String) { self.name = name }
+  init(stringLiteral value: String) { name = value }
+
+  static let flaky: Job = "flaky"
 }
