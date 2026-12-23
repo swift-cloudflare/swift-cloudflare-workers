@@ -15,13 +15,21 @@ public struct Fetcher {
     timeout: Duration? = nil,
     maximumBodySize: Int? = nil
   ) async throws(WorkersError) -> Response {
+    try await Response(await open(request, timeout: timeout), maximumBodySize: maximumBodySize)
+  }
+
+  /// Returns as soon as the status and the headers arrive, so you can use them even if the body breaks off.
+  ///
+  /// Then call `IncomingResponse.body` or `cancel`. `timeout` includes the time until the body is read.
+  public func open(_ request: Request, timeout: Duration? = nil) async throws(WorkersError) -> IncomingResponse {
     let signal = try timeout.map { timeout throws(WorkersError) in
       try JSObject.global.AbortSignal.object?.call("timeout", [timeout.milliseconds]) ?? .undefined
     }
-    guard let response = try await object.callAsync("fetch", [request.jsObject(), makeObject(["signal": signal])]).object else {
+    let options = makeObject(["signal": signal])
+    guard let response = try await object.callAsync("fetch", [request.jsObject(), options]).object else {
       throw .unexpectedValue("fetch")
     }
-    return try await Response(response, maximumBodySize: maximumBodySize)
+    return try IncomingResponse(response)
   }
 }
 

@@ -17,6 +17,10 @@ public protocol Worker: Sendable {
   /// The response to a request whose body is longer than `maximumBodySize`. The default is status 413 in plain text.
   func responseToOversizedBody(for request: HTTPRequest) -> Response
 
+  /// The response to a request whose body cannot be read, for example because the client disconnected. The default is
+  /// status 500 in plain text, after logging `error`.
+  func responseToUnreadableBody(for request: HTTPRequest, error: WorkersError) -> Response
+
   nonisolated(nonsending) func fetch(
     _ request: Request,
     env: Env,
@@ -49,6 +53,11 @@ extension Worker {
     Response("Content Too Large", status: .contentTooLarge)
   }
 
+  public func responseToUnreadableBody(for request: HTTPRequest, error: WorkersError) -> Response {
+    Console.error("Unreadable body: \(describe(error))")
+    return Response("Internal Server Error", status: .internalServerError)
+  }
+
   public nonisolated(nonsending) func queue(
     _ batch: MessageBatch,
     env: Env,
@@ -78,10 +87,12 @@ extension Worker {
         do {
           let (object, env, context) = try unpack(arguments, event: "fetch")
           var request = Request(head: try Request.head(of: object))
-          do {
+          do throws(WorkersError) {
             request.body = try await readBody(of: object, limit: worker.maximumBodySize(for: request.head))
-          } catch WorkersError.bodyTooLarge {
+          } catch .bodyTooLarge {
             return .object(worker.responseToOversizedBody(for: request.head).jsObject())
+          } catch {
+            return .object(worker.responseToUnreadableBody(for: request.head, error: error).jsObject())
           }
           response = try await worker.fetch(request, env: env, context: context)
         } catch {
