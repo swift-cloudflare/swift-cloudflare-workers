@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: swift sdk install "$SWIFT_SDK_URL" --checksum "$SWIFT_SDK_CHECKSUM"
+      - run: node "$GITHUB_WORKSPACE/.github/install-swift-sdk.mjs"
       - run: swift package --disable-sandbox --swift-sdk "$SWIFT_SDK" js test --environment node
 
   example:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - run: swift sdk install "$SWIFT_SDK_URL" --checksum "$SWIFT_SDK_CHECKSUM"
+      - run: node "$GITHUB_WORKSPACE/.github/install-swift-sdk.mjs"
       - run: npm ci
       - run: npm run build
         env:
