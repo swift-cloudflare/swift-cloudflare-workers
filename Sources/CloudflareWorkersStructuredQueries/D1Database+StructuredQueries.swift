@@ -161,7 +161,8 @@ struct D1QueryDecoder: QueryDecoder {
 
   mutating func decode(_ columnType: Date.Type) throws(QueryDecodingError) -> Date? {
     guard let text = try decode(String.self) else { return nil }
-    // Foundation reads up to 10 digits into an `Int`, which overflows and stops the Worker where `Int` is 32 bits.
+    // Foundation reads up to 10 digits into an `Int`, which overflows and stops the Worker where `Int` is 32 bits
+    // (#64).
     guard text.split(whereSeparator: { !$0.isNumber }).allSatisfy({ $0.count < 10 }) else { throw .typeMismatch(columnType) }
     for fractionalSeconds in [true, false] {
       if let date = try? Date(text, strategy: Date.ISO8601FormatStyle.timestamp(fractionalSeconds: fractionalSeconds)) { return date }
