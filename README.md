@@ -89,6 +89,48 @@ A value you interpolate is bound to a `?` and never becomes part of the SQL, so 
 
 A batch is one transaction. Integers go through JavaScript numbers, so one beyond 2^53 - 1 throws instead of changing.
 
+## Typed queries
+
+With the `StructuredQueries` trait, D1 runs the queries of [swift-structured-queries](https://github.com/pointfreeco/swift-structured-queries). Values you pass to the query builder are bound or escaped, and the compiler checks the columns and their types.
+
+```swift
+import CloudflareWorkersStructuredQueries
+import StructuredQueriesSQLite
+
+@Table struct Reminder {
+  let id: Int
+  var title = ""
+  var isCompleted = false
+}
+
+let database = try env.d1("DB")
+try await database.run(Reminder.insert { Reminder.Draft(title: title) })
+let open = try await database.fetchAll(Reminder.where { !$0.isCompleted }.order(by: \.title))
+let changes = try await database.run(Reminder.where { $0.id.eq(id) }.update { $0.isCompleted = true }).changes
+```
+
+Turn on the trait where you depend on this package, and add both products to your target:
+
+```swift
+.package(url: "https://github.com/swift-cloudflare/swift-cloudflare-workers.git", from: "0.9.0", traits: ["StructuredQueries"]),
+.package(url: "https://github.com/pointfreeco/swift-structured-queries.git", from: "0.39.2"),
+```
+
+```swift
+.product(name: "CloudflareWorkersStructuredQueries", package: "swift-cloudflare-workers"),
+.product(name: "StructuredQueriesSQLite", package: "swift-structured-queries"),
+```
+
+`run` is for a query whose rows you do not need. `fetchAll` returns the rows of a table, of joined tables, or of the columns you select. `D1Statement(query)` gives the statement for `batch`.
+
+swift-structured-queries needs Foundation and key paths. The module grows from about 5 MB to about 47 MB, and it does not build with Embedded Swift. Without the trait your package does not download it.
+
+`\(raw:)` in its `#sql` macro puts text into the SQL as it is. Do not give it a value from a request.
+
+An integer is bound as `CAST(? AS INTEGER)`, because D1 passes numbers as `REAL` and `7 / 2` would be 3.5.
+
+Dates and UUIDs are stored as text, in the form its SQLite driver writes. D1 takes up to 100 values in one statement, so insert many rows in parts.
+
 ## Durable Objects
 
 ```swift
@@ -158,7 +200,7 @@ Embedded Swift has no key paths, no `Codable` and no casts to protocols. The log
 Needs Swift 6.4.4 from [swiftly](https://www.swift.org/install/), its Swift SDK for WebAssembly, Node.js, and optionally `wasm-opt` from binaryen, which makes the module smaller.
 
 ```bash
-swift package --disable-sandbox --swift-sdk swift-6.4.4-RELEASE_wasm js test --environment node
+swift package --traits StructuredQueries --disable-sandbox --swift-sdk swift-6.4.4-RELEASE_wasm js test --environment node
 ```
 
 ```bash

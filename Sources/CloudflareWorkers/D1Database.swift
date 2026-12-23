@@ -27,6 +27,22 @@ public struct D1Database {
     return results
   }
 
+  /// The rows as arrays in the order of the columns. `run` reads rows by name, where two columns of the same name
+  /// leave one value.
+  package func rows(_ statement: D1Statement) async throws(WorkersError) -> [[D1Value]] {
+    guard let array = try await prepare(statement).callAsync("raw").object, let count = array.length.number else {
+      throw .unexpectedValue("raw")
+    }
+    var rows: [[D1Value]] = []
+    for index in 0..<Int(count) {
+      guard let row = array[index].object, let width = row.length.number else { throw .unexpectedValue("raw") }
+      var values: [D1Value] = []
+      for column in 0..<Int(width) { values.append(try D1Value(row[column])) }
+      rows.append(values)
+    }
+    return rows
+  }
+
   private func prepare(_ statement: D1Statement) throws(WorkersError) -> JSObject {
     var bindings: [any ConvertibleToJSValue] = []
     for binding in statement.bindings { bindings.append(try binding.javaScriptValue()) }
@@ -196,6 +212,11 @@ public struct D1Result: Sendable, Equatable {
   public let rows: [D1Row]
   /// The number of rows that the statement inserted, updated or deleted.
   public let changes: Int
+
+  package init(rows: [D1Row], changes: Int) {
+    self.rows = rows
+    self.changes = changes
+  }
 
   init(_ value: JSValue) throws(WorkersError) {
     guard let result = value.object, let array = result["results"].object, let count = array.length.number,

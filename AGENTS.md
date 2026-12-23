@@ -87,7 +87,7 @@ issue と PR のテンプレート、`CONTRIBUTING.md`、`SECURITY.md` は、公
 `llvm-ar` が見つからないときは `~/.swiftly/bin` を `PATH` に入れる。
 
 ```bash
-swift package --disable-sandbox --swift-sdk swift-6.4.4-RELEASE_wasm js test --environment node
+swift package --traits StructuredQueries --disable-sandbox --swift-sdk swift-6.4.4-RELEASE_wasm js test --environment node
 ```
 
 ```bash
