@@ -73,15 +73,19 @@ Returning acknowledges every message you did not retry. Throwing retries every m
 
 ```swift
 let database = try env.d1("DB")
-let result = try await database.run("SELECT name, age FROM users WHERE id = ?1", [.text(id)])
+let result = try await database.run("SELECT name, age FROM users WHERE id = \(id)")
 let name = try result.rows.first?.text("name")
 
 let results = try await database.batch([
-  D1Statement("UPDATE accounts SET balance = balance - ?2 WHERE id = ?1 AND balance >= ?2", [.text(from), 10]),
-  D1Statement("UPDATE accounts SET balance = balance + ?2 WHERE id = ?1 AND changes() = 1", [.text(to), 10]),
+  "UPDATE accounts SET balance = balance - \(amount) WHERE id = \(from) AND balance >= \(amount)",
+  "UPDATE accounts SET balance = balance + \(amount) WHERE id = \(to) AND changes() = 1",
 ])
 let moved = results[1].changes == 1
 ```
+
+A value you interpolate is bound to a `?` and never becomes part of the SQL, so a value from a request cannot change the statement. You can interpolate `String`, `Int`, `Int64`, `Double`, `Bool`, `[UInt8]`, `D1Value`, their optionals, and another `D1Statement`. A `String` variable does not compile where a statement is expected.
+
+`D1Statement(rawSQL:_:)` takes SQL as it is, with the values for its `?1` parameters. Use it for a query builder or a table name you compute. Nothing protects that text, so check a name against a list of the names you allow.
 
 A batch is one transaction. Integers go through JavaScript numbers, so one beyond 2^53 - 1 throws instead of changing.
 

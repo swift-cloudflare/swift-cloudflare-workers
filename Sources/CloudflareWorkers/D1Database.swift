@@ -10,11 +10,6 @@ public struct D1Database {
     try D1Result(try await prepare(statement).callAsync("all"))
   }
 
-  @discardableResult
-  public func run(_ sql: String, _ bindings: [D1Value] = []) async throws(WorkersError) -> D1Result {
-    try await run(D1Statement(sql, bindings))
-  }
-
   /// Runs the statements in order in one transaction. If one fails, none of them has any effect.
   ///
   /// The results are in the order of the statements. `unexpectedValue` can come after the transaction was committed, for
@@ -42,15 +37,104 @@ public struct D1Database {
   }
 }
 
-/// SQL and the values for its `?` or `?1` parameters. Do not put values from a request into `sql`.
+/// SQL and the values for its parameters.
+///
+/// Write it as a string literal. A value you interpolate is bound to a `?` and never becomes part of the SQL, so a value
+/// from a request cannot change the statement:
+///
+/// ```swift
+/// try await database.run("SELECT * FROM users WHERE name = \(name)")
+/// ```
+///
+/// A `String` variable does not compile where a statement is expected.
 public struct D1Statement: Sendable, Equatable {
   public let sql: String
   public let bindings: [D1Value]
 
-  public init(_ sql: String, _ bindings: [D1Value] = []) {
+  /// Takes the SQL as it is, with the values for its `?` or `?1` parameters.
+  ///
+  /// Nothing protects this text. Do not put values from a request into it, and check a table or column name you compute
+  /// against a list of the names you allow.
+  public init(rawSQL sql: String, _ bindings: [D1Value] = []) {
     self.sql = sql
     self.bindings = bindings
   }
+}
+
+extension D1Statement: ExpressibleByStringInterpolation {
+  public init(stringLiteral value: String) {
+    self.init(rawSQL: value)
+  }
+
+  public init(stringInterpolation: StringInterpolation) {
+    self.init(rawSQL: stringInterpolation.sql, stringInterpolation.bindings)
+  }
+
+  public struct StringInterpolation: StringInterpolationProtocol {
+    var sql = ""
+    var bindings: [D1Value] = []
+
+    public init(literalCapacity: Int, interpolationCount: Int) {
+      sql.reserveCapacity(literalCapacity + interpolationCount)
+      bindings.reserveCapacity(interpolationCount)
+    }
+
+    public mutating func appendLiteral(_ literal: String) {
+      sql += literal
+    }
+
+    /// Binds the value to a `?`.
+    public mutating func appendInterpolation(_ value: some D1ValueConvertible) {
+      sql += "?"
+      bindings.append(value.d1Value)
+    }
+
+    /// Binds the value to a `?`, and `NULL` for `nil`.
+    public mutating func appendInterpolation(_ value: (some D1ValueConvertible)?) {
+      appendInterpolation(value?.d1Value ?? .null)
+    }
+
+    /// Inserts another statement with its bindings, to build a statement from parts. Use only `?` in the parts,
+    /// because a number such as `?1` counts over the whole statement.
+    public mutating func appendInterpolation(_ statement: D1Statement) {
+      sql += statement.sql
+      bindings += statement.bindings
+    }
+  }
+}
+
+/// A type you can interpolate into a `D1Statement`.
+public protocol D1ValueConvertible {
+  var d1Value: D1Value { get }
+}
+
+extension D1Value: D1ValueConvertible {
+  public var d1Value: D1Value { self }
+}
+
+extension String: D1ValueConvertible {
+  public var d1Value: D1Value { .text(self) }
+}
+
+extension Int: D1ValueConvertible {
+  public var d1Value: D1Value { .integer(Int64(self)) }
+}
+
+extension Int64: D1ValueConvertible {
+  public var d1Value: D1Value { .integer(self) }
+}
+
+extension Double: D1ValueConvertible {
+  public var d1Value: D1Value { .real(self) }
+}
+
+extension Bool: D1ValueConvertible {
+  /// SQLite has no Boolean, so `true` is 1 and `false` is 0.
+  public var d1Value: D1Value { .integer(self ? 1 : 0) }
+}
+
+extension Array: D1ValueConvertible where Element == UInt8 {
+  public var d1Value: D1Value { .blob(self) }
 }
 
 /// A value in a database. JavaScript has one type of number, so a whole `REAL` is read as `integer`.

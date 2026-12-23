@@ -94,6 +94,8 @@ try {
       "batch 1,0,0 0",
       "refused true",
       "rolled back true",
+      "bound 1 '); DROP TABLE accounts; --",
+      "raw 1",
     ].join("\n"),
   );
 
