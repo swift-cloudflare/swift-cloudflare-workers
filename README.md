@@ -32,6 +32,7 @@ struct App: Worker {
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
 | `Env.rateLimiter` | rate limits |
 | `Fetcher.global.fetch` | `fetch()`, with a timeout and a limit on the response body |
+| `Fetcher.global.open` | `fetch()` that returns before the body is read |
 | `ExecutionContext.waitUntil` | `ctx.waitUntil()` |
 | `Console` | Workers Logs |
 
@@ -119,7 +120,7 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Limits
 
-- Bodies are read into memory. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413.
+- Bodies are read into memory, except the response of `Fetcher.open`, which arrives before its body. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off.
 - Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
 - D1 has no sessions (read replication).
 - R2 and email handlers are not wrapped yet.
