@@ -20,7 +20,7 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
 @Suite struct D1 {
   @Test func bindsEachTypeAsItsJavaScriptValue() async throws {
     let database = try makeD1()
-    try await database.run("SQL", ["a\0b", 7, nil, .real(0.5), .blob([1, 2])])
+    try await database.run(D1Statement(rawSQL: "SQL", ["a\0b", 7, nil, .real(0.5), .blob([1, 2])]))
     let statement = database.object["log"].object![0].object!
     #expect(statement["sql"].string == "SQL")
     let values = statement["values"].object!
@@ -34,9 +34,37 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
   @Test(arguments: [.integer(9_007_199_254_740_992), .integer(.min), .real(.nan), .real(.infinity)] as [D1Value])
   func refusesANumberThatWouldChange(value: D1Value) async throws {
     let database = try makeD1()
-    await #expect(throws: WorkersError.unsupportedNumber) { try await database.run("SQL", [value]) }
-    await #expect(throws: WorkersError.unsupportedNumber) { try await database.batch([D1Statement("SQL"), D1Statement("SQL", [value])]) }
+    await #expect(throws: WorkersError.unsupportedNumber) { try await database.run("SELECT \(value)") }
+    await #expect(throws: WorkersError.unsupportedNumber) { try await database.batch(["SQL", D1Statement(rawSQL: "SQL", [value])]) }
     #expect(database.object["log"].object!.length.number == 0)
+  }
+
+  // 補間した値は SQL の文字列に入らない。入力で文が変わらないことは、サンプルが本物のデータベースで確かめる。
+  @Test func bindsWhatIsInterpolated() {
+    let name = "'; DROP TABLE users; --"
+    let age: Int? = nil
+    let statement: D1Statement = "SELECT * FROM users WHERE name = \(name) AND age IS \(age) AND active = \(true) AND note = \("a\(name)")"
+    #expect(statement.sql == "SELECT * FROM users WHERE name = ? AND age IS ? AND active = ? AND note = ?")
+    #expect(statement.bindings == [.text(name), nil, 1, .text("a" + name)])
+  }
+
+  @Test func bindsEachTypeThatIsInterpolated() {
+    let statement: D1Statement = "\("a") \(7) \(Int64(8)) \(0.5) \(false) \([UInt8]([1, 2])) \(D1Value.null)"
+    #expect(statement == D1Statement(rawSQL: "? ? ? ? ? ? ?", ["a", 7, 8, .real(0.5), 0, .blob([1, 2]), nil]))
+  }
+
+  @Test func joinsStatementsWithTheirBindings() {
+    let filter: D1Statement = "score > \(1.5)"
+    let statement: D1Statement = "SELECT \(7) FROM t WHERE \(filter) LIMIT \(3)"
+    #expect(statement == D1Statement(rawSQL: "SELECT ? FROM t WHERE score > ? LIMIT ?", [7, .real(1.5), 3]))
+  }
+
+  @Test func sendsWhatIsInterpolatedAsBindings() async throws {
+    let database = try makeD1()
+    try await database.run("INSERT INTO t VALUES (\("x' OR '1'='1"))")
+    let statement = database.object["log"].object![0].object!
+    #expect(statement["sql"].string == "INSERT INTO t VALUES (?)")
+    #expect(statement["values"].object?[0].string == "x' OR '1'='1")
   }
 
   @Test func readsRowsByColumn() async throws {
@@ -59,7 +87,7 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
 
   @Test func returnsAResultForEachStatement() async throws {
     let database = try makeD1(changes: "1")
-    let results = try await database.batch([D1Statement("A", [1]), D1Statement("B")])
+    let results = try await database.batch(["A \(1)", "B"])
     #expect(results.map(\.changes) == [1, 1])
     #expect(database.object["log"].object![1].object!["sql"].string == "B")
     #expect(try await database.batch([]).isEmpty)
