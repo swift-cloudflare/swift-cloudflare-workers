@@ -54,4 +54,6 @@ export default {
   fetch: (request, env, context) => handle("fetch", request, env, context),
   queue: (batch, env, context) => handle("queue", batch, env, context),
   scheduled: (event, env, context) => handle("scheduled", event, env, context),
+  email: (message, env, context) => handle("email", message, env, context),
+  tail: (events, env, context) => handle("tail", events, env, context),
 };

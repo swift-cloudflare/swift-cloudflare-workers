@@ -11,7 +11,7 @@ func makeR2(_ answer: String) throws -> R2Bucket {
     (() => {
       const log = [];
       const call = (name) => async (...values) => { log.push([name, ...values]); return \(answer); };
-      return { log, head: call("head"), get: call("get"), put: call("put"), delete: call("delete"), list: call("list"), createMultipartUpload() {} };
+      return { log, head: call("head"), get: call("get"), put: call("put"), delete: call("delete"), list: call("list"), createMultipartUpload() {}, resumeMultipartUpload() { return null; } };
     })()
     """
   return try Env(object: evaluate("{ FILES: \(bucket) }")).r2("FILES")
@@ -92,6 +92,19 @@ func log(_ bucket: R2Bucket) -> String? {
     let bucket = try makeR2("({ objects: [], truncated: true })")
     await #expect(throws: WorkersError.unexpectedValue("list")) { _ = try await bucket.list() }
     #expect(try await makeR2("({ objects: [], truncated: false, cursor: 'x' })").list() == R2List(objects: [], prefixes: [], cursor: nil))
+  }
+
+  @Test func storesAnObjectInParts() async throws {
+    let upload = "{ key: 'a', uploadId: 'u', log: [], async uploadPart(n, b) { this.log.push([n, [...b]]); return { partNumber: n, etag: 'e' + n }; }, async complete(p) { this.log.push(p); return { \(r2Object) }; }, async abort() { this.log.push('abort'); } }"
+    let multipart = try R2MultipartUpload(evaluate(upload).jsValue)
+    #expect((multipart.key, multipart.id) == ("a", "u"))
+    let part = try await multipart.uploadPart(2, [1])
+    #expect(part == R2UploadedPart(number: 2, etag: "e2"))
+    #expect(try await multipart.complete([part]).key == "a")
+    try await multipart.abort()
+    #expect(JSObject.global.JSON.object?.stringify?(multipart.object["log"]).string == #"[[2,[1]],[{"partNumber":2,"etag":"e2"}],"abort"]"#)
+    let bucket = try makeR2("null")
+    #expect(throws: WorkersError.unexpectedValue("R2MultipartUpload")) { _ = try bucket.resumeMultipartUpload("a", id: "u") }
   }
 
   @Test func asksNothingToDeleteNoKeys() async throws {

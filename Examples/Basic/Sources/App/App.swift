@@ -108,6 +108,12 @@ struct App: Worker {
       return Response(
         "\(try env.json("LIMITS")) \(try !env.version("VERSION").id.isEmpty) \(postgres.user) \(postgres.database) \(postgres.port > 0) \(asset.status.code) \(asset.text) \(none.status.code)")
 
+    case (.post, "/mail"):
+      var message = EmailMessage(from: EmailAddress("app@example.com", name: "アプリ"), subject: "件名", text: request.text)
+      message.attachments = [.init(filename: "a.txt", contentType: "text/plain", content: request.body)]
+      try await env.email("MAIL").send(message, to: ["user@example.com"])
+      return Response("sent")
+
     case (.get, "/fail"):
       throw NotAllowed()
 
@@ -127,6 +133,20 @@ struct App: Worker {
       }
       try await cache.put("job-\(job.name)", "attempt \(message.attempts)")
     }
+  }
+
+  func email(_ email: IncomingEmail, env: Env, context: ExecutionContext) async throws {
+    let subject = email.headers[HTTPField.Name("Subject")!] ?? ""
+    if subject == "spam" { return try email.reject("no spam") }
+    // An error would only make the sender try again.
+    guard email.size <= 10_000 else { return try email.reject("too long") }
+    let content = try await email.content()
+    try await env.kv(.cache).put(
+      "email", "\(email.from) \(email.to) \(subject) \(email.size == Int64(content.count)) \(content.suffix(6) == Array("本文".utf8)[...])")
+  }
+
+  func tail(_ events: [TailEvent], env: Env, context: ExecutionContext) async throws {
+    for event in events where event.outcome != "ok" { Console.error(try event.json()) }
   }
 
   func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {

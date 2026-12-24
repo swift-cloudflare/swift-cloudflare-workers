@@ -98,6 +98,19 @@ public struct R2Bucket {
       cursor: truncated ? next : nil)
   }
 
+  /// Starts to store an object in parts, for one that does not fit into memory. It appears in the bucket on `complete`.
+  public func createMultipartUpload(
+    _ key: String, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:]
+  ) async throws(WorkersError) -> R2MultipartUpload {
+    let options = makeObject(["httpMetadata": httpMetadata.jsObject(), "customMetadata": try jsObject(customMetadata)])
+    return try R2MultipartUpload(try await object.callAsync("createMultipartUpload", [key, options]))
+  }
+
+  /// Goes on with an upload in another request. It is not checked here whether the upload exists.
+  public func resumeMultipartUpload(_ key: String, id: String) throws(WorkersError) -> R2MultipartUpload {
+    try R2MultipartUpload(try object.call("resumeMultipartUpload", [key, id]))
+  }
+
   private func get(_ key: String, range: R2Range?, condition: R2Condition?) async throws(WorkersError) -> R2GetResult {
     let options = makeObject(["range": try range?.jsObject(), "onlyIf": try condition?.jsObject()])
     let value = try await object.callAsync("get", [key, options])
@@ -110,11 +123,9 @@ public struct R2Bucket {
   private func put(
     _ key: String, _ body: JSValue, _ httpMetadata: R2HTTPMetadata, _ customMetadata: [String: String], _ condition: R2Condition?
   ) async throws(WorkersError) -> R2Object? {
-    // JavaScript would drop this name without an error.
-    guard customMetadata["__proto__"] == nil else { throw .unexpectedValue("__proto__") }
-    let custom = JSObject()
-    for (name, value) in customMetadata { custom[name] = value.jsValue }
-    let options = makeObject(["httpMetadata": httpMetadata.jsObject(), "customMetadata": custom, "onlyIf": try condition?.jsObject()])
+    let options = makeObject([
+      "httpMetadata": httpMetadata.jsObject(), "customMetadata": try jsObject(customMetadata), "onlyIf": try condition?.jsObject(),
+    ])
     let value = try await object.callAsync("put", [key, body, options])
     guard !value.isNull else { return nil }
     return try R2Object(value)
@@ -224,6 +235,61 @@ public enum R2Condition: Sendable, Equatable {
   case headers(HTTPFields)
 }
 
+/// An object that is being stored in parts. R2 drops an upload that is not completed within 7 days,
+/// unless a lifecycle rule of the bucket says otherwise.
+public struct R2MultipartUpload {
+  let object: JSObject
+  public let key: String
+  /// Pass it to `R2Bucket.resumeMultipartUpload` in another request. Whoever has it can write to the object, so do not take
+  /// one from a client without checking whose it is.
+  public let id: String
+
+  init(_ value: JSValue) throws(WorkersError) {
+    guard let object = value.object, let key = object["key"].string, let id = object["uploadId"].string else {
+      throw .unexpectedValue("R2MultipartUpload")
+    }
+    self.object = object
+    self.key = key
+    self.id = id
+  }
+
+  /// Stores a part. Keep what it returns for `complete`.
+  ///
+  /// All parts but the last must have the same size, of at least 5 MiB.
+  ///
+  /// - Parameter number: From 1 to 10000. It gives the order of the parts, which can arrive in any order.
+  public func uploadPart(_ number: Int, _ body: [UInt8]) async throws(WorkersError) -> R2UploadedPart {
+    guard let part = try await object.callAsync("uploadPart", [number, JSUint8Array(body).jsValue]).object,
+      let etag = part["etag"].string
+    else { throw .unexpectedValue("uploadPart") }
+    return R2UploadedPart(number: number, etag: etag)
+  }
+
+  @discardableResult
+  public func complete(_ parts: [R2UploadedPart]) async throws(WorkersError) -> R2Object {
+    let array = JSObject.global.Array.function!.new()
+    for (index, part) in parts.enumerated() {
+      array[index] = .object(makeObject(["partNumber": part.number, "etag": part.etag]))
+    }
+    return try R2Object(try await object.callAsync("complete", [array]))
+  }
+
+  /// Drops the parts that are stored.
+  public func abort() async throws(WorkersError) {
+    _ = try await object.callAsync("abort")
+  }
+}
+
+public struct R2UploadedPart: Sendable, Equatable {
+  public let number: Int
+  public let etag: String
+
+  public init(number: Int, etag: String) {
+    self.number = number
+    self.etag = etag
+  }
+}
+
 /// Objects of a bucket, page by page.
 public struct R2List: Sendable, Equatable {
   public let objects: [R2Object]
@@ -273,7 +339,7 @@ extension R2Range {
     switch self {
     case .offset(let offset, let length): makeObject(["offset": Double(offset), "length": length.map { Double($0) }])
     case .suffix(let length): makeObject(["suffix": Double(length)])
-    case .headers(let headers): try makeHeaders(headers)
+    case .headers(let headers): try headers.jsHeaders()
     }
   }
 }
@@ -285,7 +351,7 @@ extension R2Condition {
     case .etagDoesNotMatch(let etag): makeObject(["etagDoesNotMatch": etag])
     case .uploadedBefore(let milliseconds): makeObject(["uploadedBefore": makeDate(milliseconds)])
     case .uploadedAfter(let milliseconds): makeObject(["uploadedAfter": makeDate(milliseconds)])
-    case .headers(let headers): try makeHeaders(headers)
+    case .headers(let headers): try headers.jsHeaders()
     }
   }
 }
@@ -294,12 +360,12 @@ private func makeDate(_ milliseconds: Int64) -> JSObject {
   JSObject.global.Date.function!.new(Double(milliseconds))
 }
 
-private func makeHeaders(_ fields: HTTPFields) throws(WorkersError) -> JSObject {
-  do {
-    return try JSObject.global.Headers.function!.throws.new(fields.jsArray())
-  } catch {
-    throw WorkersError((error as? JSException)?.thrownValue ?? .undefined)
-  }
+private func jsObject(_ customMetadata: [String: String]) throws(WorkersError) -> JSObject {
+  // JavaScript would drop this name without an error.
+  guard customMetadata["__proto__"] == nil else { throw .unexpectedValue("__proto__") }
+  let object = JSObject()
+  for (name, value) in customMetadata { object[name] = value.jsValue }
+  return object
 }
 
 private func strings(in object: JSObject?) throws(WorkersError) -> [String: String] {
