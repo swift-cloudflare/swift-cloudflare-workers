@@ -1,4 +1,4 @@
-import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
 import { connect } from "cloudflare:sockets";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./generated/instantiate.js";
@@ -32,35 +32,51 @@ const transact = (storage, body) =>
     if (error) throw error;
   });
 
-function durableObject(name) {
-  return class extends DurableObject {
+// Other Workers can call only the methods whose names are given here.
+const reserved = ["constructor", "dup", "connect", "fetch", "alarm", "webSocketMessage", "webSocketClose", "webSocketError"];
+function expose(type, methods, call) {
+  for (const method of methods) {
+    if (reserved.includes(method)) throw new Error(`"${method}" cannot be the name of a method for RPC`);
+    Object.defineProperty(type.prototype, method, { value(...values) { return call(this, method, values); } });
+  }
+  return type;
+}
+
+function entrypoint(name, methods) {
+  return expose(class extends WorkerEntrypoint {}, methods, ({ env, ctx }, method, values) => handle("rpc", name, method, values, env, ctx));
+}
+
+function durableObject(name, methods = []) {
+  const start = Symbol("start");
+  const type = class extends DurableObject {
     #instance;
 
-    #start() {
+    [start]() {
       this.#instance ??= boot().then(() => globalThis.__swiftWorker.durableObject(name, this.ctx, this.env, transact));
       return this.#instance;
     }
 
     async fetch(request) {
-      return (await this.#start()).fetch(request);
+      return (await this[start]()).fetch(request);
     }
 
     async alarm(info) {
-      await (await this.#start()).alarm(info);
+      await (await this[start]()).alarm(info);
     }
 
     async webSocketMessage(socket, message) {
-      await (await this.#start()).webSocketMessage(socket, message);
+      await (await this[start]()).webSocketMessage(socket, message);
     }
 
     async webSocketClose(socket, code, reason, wasClean) {
-      await (await this.#start()).webSocketClose(socket, code, reason, wasClean);
+      await (await this[start]()).webSocketClose(socket, code, reason, wasClean);
     }
 
     async webSocketError(socket, error) {
-      await (await this.#start()).webSocketError(socket, error);
+      await (await this[start]()).webSocketError(socket, error);
     }
   };
+  return expose(type, methods, async (object, method, values) => (await object[start]()).rpc(method, values));
 }
 
 function workflow(name) {
@@ -72,7 +88,8 @@ function workflow(name) {
   };
 }
 
-export const Counter = durableObject("Counter");
+export const Counter = durableObject("Counter", ["add", "describe"]);
+export const Tools = entrypoint("Tools", ["echo", "fail", "unknown"]);
 export const Signup = workflow("Signup");
 
 export default {

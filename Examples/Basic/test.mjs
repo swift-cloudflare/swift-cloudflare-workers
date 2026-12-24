@@ -78,6 +78,11 @@ try {
   assert.equal(await (await worker.fetch("/page/invalid")).text(), "refused");
   assert.equal(await (await worker.fetch("/page/empty")).text(), "end");
 
+  assert.equal(
+    await (await worker.fetch("/rpc")).text(),
+    ["echo true true", "error NotFound no such thing", "unknown", "hidden", "count 7 rpc 7", "refused TypeError not a number"].join("\n"),
+  );
+
   const { port } = tcp.address();
   const mask = (text) => Buffer.from(text).map((byte) => byte ^ 1).toString("latin1");
   const viaTCP = (path, body) => worker.fetch(`${path}?port=${port}`, { method: "POST", body });

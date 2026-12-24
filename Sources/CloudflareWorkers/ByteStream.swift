@@ -176,9 +176,18 @@ extension JSObject {
   }
 }
 
-/// `new Uint8Array` takes a number for a length, so a stream of something else must not get there.
+/// The bytes of an `ArrayBuffer` or of a view of one, or the text of a string.
+///
+/// `new Uint8Array` alone would take a number for a length, and convert the elements of another view one by one.
 func readBytes(of value: JSValue) throws(WorkersError) -> [UInt8] {
   if let text = value.string { return Array(text.utf8) }
-  guard let object = value.object, object["byteLength"].number != nil else { throw .unexpectedValue("ReadableStream") }
-  return copyBytes(value)
+  guard let object = value.object, let length = object["byteLength"].number else { throw .unexpectedValue("ReadableStream") }
+  do {
+    if let buffer = object["buffer"].object {
+      return copyBytes(in: try JSUint8Array.constructor!.throws.new(buffer, object["byteOffset"], length))
+    }
+    return copyBytes(in: try JSUint8Array.constructor!.throws.new(object))
+  } catch {
+    throw WorkersError((error as? JSException)?.thrownValue ?? .undefined)
+  }
 }

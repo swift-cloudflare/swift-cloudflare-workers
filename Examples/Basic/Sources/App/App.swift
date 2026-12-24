@@ -222,6 +222,9 @@ struct App: Worker {
         return Response("refused")
       }
 
+    case (.get, "/rpc"):
+      return Response(try await checkRPC(env))
+
     case (.get, "/fail"):
       throw NotAllowed()
 
@@ -255,6 +258,14 @@ struct App: Worker {
 
   func tail(_ events: [TailEvent], env: Env, context: ExecutionContext) async throws {
     for event in events where event.outcome != "ok" { Console.error(try event.json()) }
+  }
+
+  func rpc(_ call: RPCCall, env: Env, context: ExecutionContext) async throws -> RPCValue {
+    switch (call.entrypoint, call.method) {
+    case ("Tools", "echo"): return .array([.number(Double(call.arguments.count))] + call.arguments)
+    case ("Tools", "fail"): throw WorkersError.javaScript(name: "NotFound", message: call[0].text ?? "none")
+    default: throw WorkersError.unhandledEvent("rpc \(call.method)")
+    }
   }
 
   func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {

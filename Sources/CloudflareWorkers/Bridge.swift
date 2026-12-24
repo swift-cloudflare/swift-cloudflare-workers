@@ -100,7 +100,11 @@ func stringifyJSON(_ value: JSValue) throws(WorkersError) -> String? {
 }
 
 func copyBytes(_ arrayBuffer: JSValue) -> [UInt8] {
-  let view = JSUint8Array(unsafelyWrapping: JSUint8Array.constructor!.new(arrayBuffer))
+  copyBytes(in: JSUint8Array.constructor!.new(arrayBuffer))
+}
+
+func copyBytes(in uint8Array: JSObject) -> [UInt8] {
+  let view = JSUint8Array(unsafelyWrapping: uint8Array)
   let length = view.length
   return unsafe [UInt8](unsafeUninitializedCapacity: length) { buffer, count in
     unsafe view.copyMemory(to: buffer)

@@ -55,6 +55,18 @@ final class Counter: DurableObject {
     }
   }
 
+  func rpc(_ call: RPCCall) async throws -> RPCValue {
+    switch call.method {
+    case "add":
+      guard let amount = call[0].integer.flatMap({ Int(exactly: $0) }) else {
+        throw WorkersError.javaScript(name: "TypeError", message: "not a number")
+      }
+      return .number(Double(try add(amount)))
+    case "describe": return ["name": .text(try state.id.name ?? ""), "count": .number(Double(try count()))]
+    default: throw WorkersError.unhandledEvent(call.method)
+    }
+  }
+
   func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws {
     guard case .text(let text) = message else { return try socket.send(message) }
     if text == "close b" {

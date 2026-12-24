@@ -61,6 +61,16 @@ public protocol Worker: Sendable {
     context: ExecutionContext
   ) async throws
 
+  /// Handles a call of a method that a class in `worker/index.js` exposes to other Workers.
+  ///
+  /// Throwing `WorkersError.javaScript` gives the caller an error with that name and message. The text of any other error
+  /// reaches the caller too, as part of the message.
+  nonisolated(nonsending) func rpc(
+    _ call: RPCCall,
+    env: Env,
+    context: ExecutionContext
+  ) async throws -> RPCValue
+
   /// Handles a cron trigger. Throwing marks the run as failed.
   nonisolated(nonsending) func scheduled(
     _ event: ScheduledEvent,
@@ -109,6 +119,14 @@ extension Worker {
     context: ExecutionContext
   ) async throws {
     throw WorkersError.unhandledEvent("tail")
+  }
+
+  public nonisolated(nonsending) func rpc(
+    _ call: RPCCall,
+    env: Env,
+    context: ExecutionContext
+  ) async throws -> RPCValue {
+    throw WorkersError.unhandledEvent("rpc \(call.entrypoint).\(call.method)")
   }
 
   public nonisolated(nonsending) func scheduled(
@@ -196,6 +214,18 @@ extension Worker {
           throw report(error, event: "scheduled")
         }
         return .undefined
+      })
+    handlers["rpc"] = .object(
+      JSClosure.async { arguments throws(JSException) -> JSValue in
+        do {
+          guard arguments.count >= 5, let env = arguments[3].object, let context = arguments[4].object else {
+            throw WorkersError.unexpectedValue("rpc")
+          }
+          let call = try RPCCall(entrypoint: arguments[0], method: arguments[1], arguments: arguments[2])
+          return try await worker.rpc(call, env: Env(object: env), context: ExecutionContext(object: context)).javaScriptValue()
+        } catch {
+          return try fail(with: error, in: "rpc \(arguments.first?.string ?? "")")
+        }
       })
     handlers["workflow"] = .object(
       JSClosure.async { arguments throws(JSException) -> JSValue in
