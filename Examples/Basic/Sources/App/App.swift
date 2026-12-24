@@ -35,6 +35,25 @@ struct App: Worker {
       let upstream = try Request(url: request.query("url") ?? "")
       return try await Fetcher.global.fetch(upstream)
 
+    case (.get, "/follow"):
+      let upstream = try Request(url: request.query("url") ?? "")
+      return try await Fetcher.global.fetch(upstream, followsRedirects: true, cf: #"{"cacheTtl":0}"#)
+
+    case (.get, "/cache"):
+      let cache = try Cache.default
+      let key = try Request(url: "https://cache.local/\(request.query("key") ?? "")")
+      if let stored = try await cache.match(key) { return Response("stored \(stored.text)") }
+      var response = Response("値")
+      response.headers[.cacheControl] = "max-age=60"
+      try await cache.put(key, response)
+      let other = try await Cache.named("other").match(key)
+      let part = try await cache.match(Request(url: key.url, headers: [.range: "bytes=0-1"]))
+      return Response("new \(other == nil) \(part?.status.code ?? 0) \(part?.body.count ?? 0)")
+
+    case (.get, "/client"):
+      try context.passThroughOnException()
+      return Response("\(request.cf != nil) \((request.cf?.colo ?? "").isEmpty)")
+
     case (.get, "/later"):
       let cache = try env.kv(.cache)
       let id = request.query("id") ?? ""
@@ -80,6 +99,14 @@ struct App: Worker {
 
     case (.get, "/file"):
       return try await serve("range", from: env.r2(.files), to: request)
+
+    case (.get, "/bindings"):
+      try env.analytics("REQUESTS").write(index: "a", blobs: [request.path], doubles: [1])
+      let postgres = try env.hyperdrive("POSTGRES")
+      let asset = try await env.service("ASSETS").fetch(Request(url: "https://assets.local/hello.txt"))
+      let none = try await env.service("ASSETS").fetch(Request(url: "https://assets.local/none.txt"))
+      return Response(
+        "\(try env.json("LIMITS")) \(try !env.version("VERSION").id.isEmpty) \(postgres.user) \(postgres.database) \(postgres.port > 0) \(asset.status.code) \(asset.text) \(none.status.code)")
 
     case (.get, "/fail"):
       throw NotAllowed()

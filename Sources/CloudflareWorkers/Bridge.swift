@@ -54,7 +54,12 @@ func makeArray(_ strings: [String]) -> JSObject {
 /// The JavaScript value that `json` describes.
 func parseJSON(_ json: String) throws(WorkersError) -> JSValue {
   guard let parser = JSObject.global.JSON.object else { throw .unexpectedValue("JSON") }
-  return try parser.call("parse", [json])
+  do {
+    return try parser.call("parse", [json])
+  } catch {
+    // The message of the runtime quotes the text, which can hold a secret and would go to the log.
+    throw .javaScript(name: "SyntaxError", message: "Invalid JSON")
+  }
 }
 
 /// `nil` for a value that JSON has no text for, such as `undefined`.

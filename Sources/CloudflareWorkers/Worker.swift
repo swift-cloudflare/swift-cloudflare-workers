@@ -83,10 +83,13 @@ extension Worker {
     let handlers = JSObject()
     handlers["fetch"] = .object(
       JSClosure.async { arguments throws(JSException) -> JSValue in
-        let response: Response
+        var failure: FailureMode?
+        var request = Request(head: HTTPRequest(method: .get, scheme: nil, authority: nil, path: nil))
         do {
           let (object, env, context) = try unpack(arguments, event: "fetch")
-          var request = Request(head: try Request.head(of: object))
+          failure = context.failure
+          request = Request(head: try Request.head(of: object))
+          request.cf = CloudflareProperties(object["cf"].object)
           do throws(WorkersError) {
             request.body = try await readBody(of: object, limit: worker.maximumBodySize(for: request.head))
           } catch .bodyTooLarge {
@@ -94,12 +97,14 @@ extension Worker {
           } catch {
             return .object(worker.responseToUnreadableBody(for: request.head, error: error).jsObject())
           }
-          response = try await worker.fetch(request, env: env, context: context)
+          let response = try await worker.fetch(request, env: env, context: context)
+          return .object(context.failure.passesThrough ? try response.validJSObject() : response.jsObject())
         } catch {
+          // The runtime goes to the origin only if it sees the error.
+          if failure?.passesThrough == true, request.body.isEmpty { throw report(error, event: "fetch") }
           Console.error("Uncaught error: \(describe(error))")
           return .object(Response("Internal Server Error", status: .internalServerError).jsObject())
         }
-        return .object(response.jsObject())
       })
     handlers["queue"] = .object(
       JSClosure.async { arguments throws(JSException) -> JSValue in

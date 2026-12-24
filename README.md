@@ -31,9 +31,14 @@ struct App: Worker {
 | `Worker.scheduled` | cron triggers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
 | `Env.rateLimiter` | rate limits |
-| `Fetcher.global.fetch` | `fetch()`, with a timeout and a limit on the response body |
+| `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
+| `Env.analytics`, `Env.pipeline`, `Env.hyperdrive`, `Env.dispatchNamespace` | Analytics Engine, Pipelines, Hyperdrive (connection details only), Workers for Platforms |
+| `Env.service("ASSETS")` | static assets |
+| `Fetcher.global.fetch` | `fetch()`, with a timeout, a limit on the response body, redirects and `cf` options |
 | `Fetcher.global.open` | `fetch()` that returns before the body is read |
-| `ExecutionContext.waitUntil` | `ctx.waitUntil()` |
+| `Request.cf` | the country, the network and more of the client |
+| `Cache` | the Cache API |
+| `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
 | `Console` | Workers Logs |
 
 `Request` and `Response` are `Sendable` values built on [swift-http-types](https://github.com/apple/swift-http-types), which this library re-exports. There are no macros and no Foundation.

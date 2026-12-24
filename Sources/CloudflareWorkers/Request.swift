@@ -5,6 +5,10 @@ import JavaScriptKit
 public struct Request: Sendable {
   public var head: HTTPRequest
   public var body: [UInt8]
+  /// What Cloudflare knows about the client. `nil` for a request that you made.
+  ///
+  /// Another Worker that calls this one can leave it out or write anything into it.
+  public var cf: CloudflareProperties?
 
   public init(head: HTTPRequest, body: [UInt8] = []) {
     self.head = head

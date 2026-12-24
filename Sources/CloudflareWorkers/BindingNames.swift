@@ -67,3 +67,33 @@ extension R2Bucket {
     public init(stringLiteral value: String) { rawValue = value }
   }
 }
+
+extension AnalyticsDataset {
+  /// The `binding` of an Analytics Engine dataset in `wrangler.jsonc`. Add your own as static members to write `env.analytics(.requests)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
+
+extension Pipeline {
+  /// The `binding` of a pipeline in `wrangler.jsonc`. Add your own as static members to write `env.pipeline(.events)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
+
+extension DispatchNamespace {
+  /// The `binding` of a dispatch namespace in `wrangler.jsonc`. Add your own as static members to write `env.dispatchNamespace(.customers)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
