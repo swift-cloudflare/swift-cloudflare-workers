@@ -62,6 +62,21 @@ try {
   }
   assert.equal(await eventually("job-steady"), "attempt 1");
   assert.equal(await eventually("job-flaky"), "attempt 2");
+  assert.equal((await worker.fetch("/jobs/batch", { method: "POST", body: "one,two" })).status, 202);
+  assert.deepEqual([await eventually("job-one"), await eventually("job-two")], ["attempt 1", "attempt 1"]);
+  assert.equal(
+    await (await worker.fetch("/kv/metadata")).text(),
+    [
+      'text 値 {"owner":"健康"}',
+      "bytes true true",
+      "missing true",
+      "many 3 値 true true",
+      'many with metadata {"owner":"健康"}',
+      'key meta/a 2000000000000 {"owner":"健康"}',
+      "key meta/b 0 none",
+      "key meta/c 0 none",
+    ].join("\n"),
+  );
 
   const count = async (path, method = "POST") => worker.fetch(path, { method });
   const counts = await Promise.all(ids.map(async () => Number(await (await count("/count?name=a")).text())));

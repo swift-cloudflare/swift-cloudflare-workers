@@ -14,16 +14,23 @@ let memoryKV = """
     const store = new Map();
     const text = (v) => typeof v === "string" ? v : new TextDecoder().decode(v);
     return {
-      store, options: [],
-      async get(key, type) {
+      store, options: [], reads: [],
+      async get(key, options) {
+        this.reads.push(options);
+        if (Array.isArray(key)) return new Map(key.map((k) => [k, store.has(k) ? text(store.get(k)) : null]));
         if (!store.has(key)) return null;
         const v = store.get(key);
-        return type === "text" ? text(v) : (typeof v === "string" ? new TextEncoder().encode(v) : v).slice().buffer;
+        return options.type === "text" ? text(v) : (typeof v === "string" ? new TextEncoder().encode(v) : v).slice().buffer;
       },
-      async getWithMetadata() {},
+      async getWithMetadata(key, options) {
+        const metadata = (k) => this.options.findLast((o) => o.key === k)?.metadata ?? null;
+        const value = await this.get(key, options);
+        if (Array.isArray(key)) return new Map(key.map((k) => [k, { value: value.get(k), metadata: metadata(k) }]));
+        return { value, metadata: metadata(key) };
+      },
       async put(key, value, options) {
         if (options.expirationTtl < 60) throw new TypeError("Invalid expiration_ttl");
-        this.options.push(options); store.set(key, value);
+        this.options.push({ key, ...options }); store.set(key, value);
       },
       async delete(key) { store.delete(key); },
       async list({ prefix = "", limit = 1000, cursor = "0" }) {
@@ -122,7 +129,58 @@ let memoryKV = """
     let first = try await kv.list(prefix: "u/", limit: 2)
     #expect(first.names == ["u/1", "u/2"])
     let second = try await kv.list(prefix: "u/", limit: 2, cursor: first.cursor)
-    #expect(second == .init(names: ["u/3"], cursor: nil))
+    #expect(second.names == ["u/3"])
+    #expect(second.cursor == nil)
+  }
+
+  @Test func keepsMetadataWithTheValue() async throws {
+    let kv = try Env(object: evaluate("{ KV: \(memoryKV) }")).kv("KV")
+    try await kv.put("a", "値", metadata: #"{"n":[1,"二"]}"#)
+    try await kv.put("b", [0, 255])
+    #expect(try await kv.getWithMetadata("a") == .init(value: "値", metadata: #"{"n":[1,"二"]}"#))
+    #expect(try await kv.bytesWithMetadata("b") == .init(value: [0, 255], metadata: nil))
+    #expect(try await kv.getWithMetadata("none") == nil)
+    #expect(try await kv.bytesWithMetadata("none") == nil)
+    await #expect(throws: WorkersError.self) { try await kv.put("a", "", metadata: "{") }
+    #expect(try await kv.get("a") == "値")
+  }
+
+  @Test func readsManyKeysAtOnce() async throws {
+    let kv = try Env(object: evaluate("{ KV: \(memoryKV) }")).kv("KV")
+    try await kv.put("a", "1", metadata: "true")
+    try await kv.put("b", "")
+    #expect(try await kv.get(["a", "none", "b", "a"]) == ["1", nil, "", "1"])
+    #expect(try await kv.getWithMetadata(["a", "none", "b"]) == [.init(value: "1", metadata: "true"), nil, .init(value: "", metadata: nil)])
+    let reads = kv.object.reads.length.number
+    #expect(try await kv.get([]).isEmpty)
+    #expect(kv.object.reads.length.number == reads)
+  }
+
+  // Swift の String は、合成済みの é と、e に結合文字を付けた é を等しいとみなす。KV では別のキー。
+  @Test func tellsKeysApartThatSwiftTakesForEqual() async throws {
+    let kv = try Env(object: evaluate("{ KV: \(memoryKV) }")).kv("KV")
+    try await kv.put("\u{e9}", "composed")
+    #expect("\u{e9}" == "e\u{301}")
+    #expect(try await kv.get(["\u{e9}", "e\u{301}"]) == ["composed", nil])
+    try await kv.put("e\u{301}", "decomposed")
+    #expect(try await kv.getWithMetadata(["\u{e9}", "e\u{301}"]).map { $0?.value } == ["composed", "decomposed"])
+  }
+
+  @Test func sendsTimesInSeconds() async throws {
+    let kv = try Env(object: evaluate("{ KV: \(memoryKV) }")).kv("KV")
+    try await kv.put("a", "", expirationMilliseconds: 4_102_444_800_999)
+    #expect(kv.object.options[0].expiration.number == 4_102_444_800)
+    _ = try await kv.get("a", cacheTTL: 30)
+    #expect(kv.object.reads[0].cacheTtl.number == 30)
+  }
+
+  @Test func listsWhatIsKnownOfAKey() async throws {
+    let list = "{ async list() { return { keys: [{ name: 'a', expiration: 4102444800, metadata: { k: 1 } }, { name: 'b', expiration: 1e18 }], list_complete: true }; } }"
+    let keys = try await KVNamespace(object: evaluate(list)).list().keys
+    #expect(
+      keys == [
+        .init(name: "a", expirationMilliseconds: 4_102_444_800_000, metadata: #"{"k":1}"#), .init(name: "b", expirationMilliseconds: nil, metadata: nil),
+      ])
   }
 
   @Test func reportsWhatTheRuntimeRefuses() async throws {
@@ -295,20 +353,27 @@ func batch(_ bodies: String) -> JSObject {
         const show = (b, type) => `${type}:${b instanceof Uint8Array ? `[${b}]` : JSON.stringify(b)}`;
         return { sent, summary: () => sent.join(" "), Q: {
           async send(b, o) { sent.push(show(b, o.contentType) + (o.delaySeconds ?? "")); },
-          async sendBatch(m, o) { sent.push(`batch(${m.map((x) => show(x.body, x.contentType)).join("|")})${o.delaySeconds ?? ""}`); } } };
+          async sendBatch(m, o) { sent.push(`batch(${m.map((x) => show(x.body, x.contentType) + (x.delaySeconds ?? "")).join("|")})${o.delaySeconds ?? ""}`); } } };
       })()
       """))
     let queue = try env.queue(.jobs)
     try await queue.send("a")
     try await queue.send(.bytes([1, 2]), delaySeconds: 9)
     try await queue.sendBatch([.json(#"{"b":1}"#), .text("c")], delaySeconds: 3)
-    #expect(env.object.summary!().string == #"text:"a" bytes:[1,2]9 batch(json:{"b":1}|text:"c")3"#)
+    try await queue.sendBatch([OutgoingMessage("d", delaySeconds: 0), OutgoingMessage("e")], delaySeconds: 4)
+    #expect(env.object.summary!().string == #"text:"a" bytes:[1,2]9 batch(json:{"b":1}|text:"c")3 batch(text:"d"0|text:"e")4"#)
     await #expect(throws: WorkersError.self) { try await queue.send(.json("{")) }
     #expect(throws: WorkersError.missingBinding("NONE")) { _ = try env.queue(Queue.Name("NONE")) }
   }
 }
 
 @Suite struct Schedules {
+  @Test func asksForNoRetry() throws {
+    let object = evaluate("{ cron: '* * * * *', scheduledTime: 1, noRetry() { this.asked = true; } }")
+    try ScheduledEvent(object).noRetry()
+    #expect(object.asked.boolean == true)
+  }
+
   @Test func givesTheExpressionAndTheTime() async throws {
     let env = evaluate("{ KV: \(memoryKV) }")
     _ = try await deliver(Recorder(), "scheduled", evaluate(#"{ cron: "*/5 * * * *", scheduledTime: 1700000000000 }"#), env: env)

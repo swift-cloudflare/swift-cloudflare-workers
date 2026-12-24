@@ -67,16 +67,13 @@ public struct DurableObjectStorage {
   public func json(_ key: String) throws(WorkersError) -> String? {
     let value = try values().call("get", [key])
     guard !value.isUndefined else { return nil }
-    guard let json = try JSObject.global.JSON.object?.call("stringify", [value]).string else {
-      throw .unexpectedValue("storage.\(key)")
-    }
+    guard let json = try stringifyJSON(value) else { throw .unexpectedValue("storage.\(key)") }
     return json
   }
 
   /// Stores the JavaScript value that `json` describes, so a JavaScript class can read it too.
   public func putJSON(_ key: String, _ json: String) throws(WorkersError) {
-    guard let parser = JSObject.global.JSON.object else { throw .unexpectedValue("JSON") }
-    _ = try values().call("put", [key, try parser.call("parse", [json])])
+    _ = try values().call("put", [key, try parseJSON(json)])
   }
 
   public func delete(_ key: String) throws(WorkersError) {

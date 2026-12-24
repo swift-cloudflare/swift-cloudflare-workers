@@ -36,12 +36,33 @@ public struct Queue {
 
   /// The runtime accepts up to 100 messages at once.
   public func sendBatch(_ contents: [QueueContent], delaySeconds: Int? = nil) async throws(WorkersError) {
-    let messages = JSObject.global.Array.function!.new()
-    for (index, content) in contents.enumerated() {
-      let message = try content.jsMessage()
-      messages[index] = .object(makeObject(["body": message.body, "contentType": message.type]))
+    var messages: [OutgoingMessage] = []
+    for content in contents { messages.append(OutgoingMessage(content)) }
+    try await sendBatch(messages, delaySeconds: delaySeconds)
+  }
+
+  /// Sends messages that each have their own delay. `delaySeconds` is for those without one. The runtime accepts up to 100
+  /// messages at once.
+  @_disfavoredOverload
+  public func sendBatch(_ messages: [OutgoingMessage], delaySeconds: Int? = nil) async throws(WorkersError) {
+    let array = JSObject.global.Array.function!.new()
+    for (index, outgoing) in messages.enumerated() {
+      let message = try outgoing.content.jsMessage()
+      array[index] = .object(
+        makeObject(["body": message.body, "contentType": message.type, "delaySeconds": outgoing.delaySeconds]))
     }
-    _ = try await object.callAsync("sendBatch", [messages, makeObject(["delaySeconds": delaySeconds])])
+    _ = try await object.callAsync("sendBatch", [array, makeObject(["delaySeconds": delaySeconds])])
+  }
+}
+
+/// A message for `Queue.sendBatch`.
+public struct OutgoingMessage: Sendable, Equatable {
+  public let content: QueueContent
+  public let delaySeconds: Int?
+
+  public init(_ content: QueueContent, delaySeconds: Int? = nil) {
+    self.content = content
+    self.delaySeconds = delaySeconds
   }
 }
 
@@ -120,7 +141,7 @@ extension QueueContent {
       self = .text(text)
     } else if let object = value.object, let bytes = try? binaryContents(of: object) {
       self = .bytes(bytes)
-    } else if let json = try? JSObject.global.JSON.object?.call("stringify", [value]).string {
+    } else if let json = try? stringifyJSON(value) {
       self = .json(json)
     } else {
       return nil
@@ -131,9 +152,7 @@ extension QueueContent {
     switch self {
     case .text(let text): return (text.jsValue, "text")
     case .bytes(let bytes): return (JSUint8Array(bytes).jsValue, "bytes")
-    case .json(let json):
-      guard let parser = JSObject.global.JSON.object else { throw .unexpectedValue("JSON") }
-      return (try parser.call("parse", [json]), "json")
+    case .json(let json): return (try parseJSON(json), "json")
     }
   }
 }
