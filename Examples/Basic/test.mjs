@@ -92,6 +92,23 @@ try {
   }
   assert.equal(total, "1001");
 
+  assert.equal(await (await worker.fetch("/count/ids")).text(), "true 64 true 0 true");
+  assert.equal((await worker.fetch("/count/storage")).status, 200);
+  assert.equal(
+    await (await worker.fetch("/count/storage")).text(),
+    [
+      "id storage 64",
+      "inserted 0 2",
+      "row x' OR '1'='1 7 true integer",
+      "join name,name true",
+      "undone 2",
+      'list 2 {"key":"list/a"} 1 list/c list/c',
+      "deleted true false",
+      "blocked before during after",
+      "empty true 0 0 true",
+    ].join("\n"),
+  );
+
   const statuses = [];
   for (let i = 0; i < 5; i++) statuses.push((await worker.fetch("/limited?key=x")).status);
   assert.ok(statuses.includes(200) && statuses.includes(429), String(statuses));

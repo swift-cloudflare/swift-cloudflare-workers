@@ -42,8 +42,8 @@ function durableObject(name) {
       return (await this.#start()).fetch(request);
     }
 
-    async alarm() {
-      await (await this.#start()).alarm();
+    async alarm(info) {
+      await (await this.#start()).alarm(info);
     }
   };
 }

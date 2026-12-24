@@ -54,6 +54,17 @@ struct App: Worker {
       let counter = try env.durableObjects(.counters).object(named: request.query("name") ?? "default")
       return try await counter.fetch(request)
 
+    case (.get, "/count/storage"):
+      return try await env.durableObjects(.counters).object(named: "storage", locationHint: "weur").fetch(request)
+
+    case (.get, "/count/ids"):
+      let counters = try env.durableObjects(.counters)
+      let named = try counters.id(named: "a")
+      let unique = try counters.newUniqueID()
+      let byID = try await counters.object(counters.id(from: unique.string)).fetch(Request(url: "https://counter/count"))
+      let isInvalid = (try? counters.id(from: "zz")) == nil
+      return Response("\(try counters.id(from: named.string) == named) \(named.string.count) \(unique != named) \(byID.text) \(isInvalid)")
+
     case (.get, "/limited"):
       return Response(status: try await env.rateLimiter(.limiter).allows(request.query("key") ?? "") ? .ok : .tooManyRequests)
 

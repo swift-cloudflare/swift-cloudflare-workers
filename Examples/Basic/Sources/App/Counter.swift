@@ -3,10 +3,19 @@ import CloudflareWorkers
 struct Refused: Error {}
 
 final class Counter: DurableObject {
-  private let storage: DurableObjectStorage
+  private let state: DurableObjectState
+  private var storage: DurableObjectStorage { state.storage }
 
-  init(storage: DurableObjectStorage, env: Env) {
-    self.storage = storage
+  init(state: DurableObjectState, env: Env) {
+    self.state = state
+  }
+
+  func prepare() async throws {
+    try createTables()
+  }
+
+  private func createTables() throws {
+    try storage.run("CREATE TABLE IF NOT EXISTS visits (id INTEGER PRIMARY KEY, name TEXT NOT NULL, size INTEGER, data BLOB)")
   }
 
   func fetch(_ request: Request) async throws -> Response {
@@ -21,13 +30,53 @@ final class Counter: DurableObject {
         _ = try add(100)
         throw Refused()
       }
+    case (.get, "/count/storage"):
+      return Response(try await checkStorage())
     default:
       return Response("\(try count())")
     }
   }
 
-  func alarm() async throws {
+  func alarm(_ event: AlarmEvent) async throws {
+    guard event.retryCount == 0, event.scheduledTimeMilliseconds != nil else { return }
     _ = try add(1000)
+  }
+
+  /// Returns one line for each check, which `test.mjs` compares.
+  private func checkStorage() async throws -> String {
+    var lines = ["id \(try state.id.name ?? "none") \(try state.id.string.count)"]
+    let hostile = "x' OR '1'='1"
+    let inserted = try storage.run("INSERT INTO visits (name, size, data) VALUES (\(hostile), \(7), \([UInt8]([0, 255]))), ('b', NULL, NULL)")
+    lines.append("inserted \(inserted.rows.count) \(inserted.rowsWritten)")
+    let row = try storage.run("SELECT name, size, data, typeof(size) AS type FROM visits WHERE name = \(hostile)").rows[0]
+    lines.append("row \(try row.text("name") ?? "") \(try row.integer("size") ?? 0) \(try row.blob("data") == [0, 255]) \(try row.text("type") ?? "")")
+    let pair = try storage.run("SELECT a.name, b.name FROM visits a JOIN visits b ON a.id < b.id").rows[0]
+    lines.append("join \(pair.columns.joined(separator: ",")) \(pair.values == [.text(hostile), "b"])")
+    do {
+      try storage.transaction {
+        try storage.run("DELETE FROM visits")
+        throw Refused()
+      }
+    } catch {}
+    lines.append("undone \(try storage.run("SELECT count(*) AS n FROM visits").rows[0].integer("n") ?? 0)")
+
+    for key in ["list/a", "list/b", "list/c"] { try storage.putJSON(key, #"{"key":"\#(key)"}"#) }
+    let page = try storage.list(prefix: "list/", limit: 2)
+    let rest = try storage.list(prefix: "list/", startAfter: page[1].key)
+    lines.append("list \(page.count) \(page[0].json) \(rest.count) \(rest[0].key) \(try storage.list(prefix: "list/", reverse: true)[0].key)")
+    lines.append("deleted \(try storage.delete("list/a")) \(try storage.delete("list/a"))")
+
+    var order = "before"
+    try await state.blockConcurrency { order += " during" }
+    lines.append("blocked \(order) after")
+
+    try await storage.setAlarm(atMilliseconds: 4_000_000_000_000)
+    let size = try storage.databaseSize
+    try await storage.deleteAll()
+    defer { try? createTables() }
+    let tables = try storage.run("SELECT count(*) AS n FROM sqlite_master WHERE name = 'visits'").rows[0].integer("n") ?? -1
+    lines.append("empty \(size > 0) \(try storage.list().count) \(tables) \(try await storage.alarmMilliseconds() == nil)")
+    return lines.joined(separator: "\n")
   }
 
   private func count() throws -> Int {

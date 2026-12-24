@@ -5,7 +5,13 @@ import JavaScriptKit
 ///
 /// List the type in `Worker.durableObjects` and export a class of the same name from `worker/index.js`.
 public protocol DurableObject: AnyObject {
-  init(storage: DurableObjectStorage, env: Env)
+  init(state: DurableObjectState, env: Env)
+
+  /// Runs once after `init`, before the first request or alarm, for example to create tables. The default does nothing.
+  ///
+  /// Other events wait for it, up to 30 seconds. If it throws, the runtime resets the object, and the next event starts a
+  /// new one.
+  nonisolated(nonsending) func prepare() async throws
 
   /// Handles a request sent through `DurableObjectNamespace`.
   ///
@@ -15,11 +21,85 @@ public protocol DurableObject: AnyObject {
 
   /// Runs at the time given to `DurableObjectStorage.setAlarm`. Throwing runs it again later, a limited number of times.
   nonisolated(nonsending) func alarm() async throws
+
+  /// Like `alarm()`, which the default calls, but tells whether this is a retry.
+  nonisolated(nonsending) func alarm(_ event: AlarmEvent) async throws
 }
 
 extension DurableObject {
+  public nonisolated(nonsending) func prepare() async throws {}
+
+  public nonisolated(nonsending) func alarm(_ event: AlarmEvent) async throws {
+    try await alarm()
+  }
+
   public nonisolated(nonsending) func alarm() async throws {
     throw WorkersError.unhandledEvent("alarm")
+  }
+}
+
+/// A run of an alarm.
+public struct AlarmEvent: Sendable, Equatable {
+  /// How often this alarm has failed before. The runtime gives up after 6 retries. `nil` if `worker/index.js` does not pass
+  /// it on, as copies from 0.8.0 and earlier do not.
+  public let retryCount: Int?
+  /// When the run was due, in milliseconds since 1970. `nil` if `worker/index.js` does not pass it on.
+  public let scheduledTimeMilliseconds: Int64?
+
+  init(_ info: JSObject?) {
+    retryCount = info?["retryCount"].integer.flatMap { Int(exactly: $0) }
+    scheduledTimeMilliseconds = info?["scheduledTime"].integer
+  }
+}
+
+/// What a Durable Object knows about itself.
+public struct DurableObjectState {
+  let object: JSObject
+  public let storage: DurableObjectStorage
+
+  init(object: JSObject, transact: JSObject) throws(WorkersError) {
+    guard let storage = object["storage"].object else { throw .unexpectedValue("DurableObjectState") }
+    self.object = object
+    self.storage = DurableObjectStorage(object: storage, transact: transact)
+  }
+
+  public var id: DurableObjectID {
+    get throws(WorkersError) {
+      guard let id = object["id"].object else { throw .unexpectedValue("DurableObjectState") }
+      return try DurableObjectID(id)
+    }
+  }
+
+  /// Runs `operation` while all other events of this object wait, up to 30 seconds.
+  ///
+  /// Use it where the storage must not change during a call to the outside. The storage alone needs no protection as long as
+  /// there is no `await` in between. If `operation` throws, the runtime resets the object and the current request fails, so
+  /// catch what you expect.
+  public func blockConcurrency(_ operation: @escaping () async throws -> Void) async throws(WorkersError) {
+    _ = try await object.callAsync("blockConcurrencyWhile", [blockingClosure(operation, name: "blockConcurrency")])
+  }
+}
+
+private func blockingClosure(_ operation: @escaping () async throws -> Void, name: String) -> JSOneshotClosure {
+  JSOneshotClosure.async { _ throws(JSException) -> JSValue in
+    do {
+      try await operation()
+    } catch {
+      throw report(error, event: name)
+    }
+    return .undefined
+  }
+}
+
+/// Runs `prepare` and then gives the handlers. The runtime holds other events back meanwhile.
+func start(_ instance: any DurableObject, state: JSObject, named name: String) -> JSPromise {
+  JSPromise.async { () throws(JSException) -> JSValue in
+    do {
+      _ = try await state.callAsync("blockConcurrencyWhile", [blockingClosure({ try await instance.prepare() }, name: "\(name).prepare")])
+    } catch {
+      throw JSException(message: "\(describe(error))")
+    }
+    return .object(handlers(for: instance, named: name))
   }
 }
 
@@ -36,9 +116,9 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
       }
     })
   handlers["alarm"] = .object(
-    JSClosure.async { _ throws(JSException) -> JSValue in
+    JSClosure.async { arguments throws(JSException) -> JSValue in
       do {
-        try await instance.alarm()
+        try await instance.alarm(AlarmEvent(arguments.first?.object))
       } catch {
         throw report(error, event: "\(name).alarm")
       }
@@ -52,10 +132,83 @@ public struct DurableObjectNamespace {
   let object: JSObject
 
   /// The object with this name. It is created when it first receives a request.
-  public func object(named name: String) throws(WorkersError) -> Fetcher {
-    guard let stub = try object.call("getByName", [name]).object else { throw .unexpectedValue("getByName") }
+  ///
+  /// `locationHint` says where to create it, and changes nothing for one that exists.
+  public func object(named name: String, locationHint: LocationHint? = nil) throws(WorkersError) -> Fetcher {
+    let options = makeObject(["locationHint": locationHint?.rawValue])
+    guard let stub = try object.call("getByName", [name, options]).object else { throw .unexpectedValue("getByName") }
     return Fetcher(object: stub)
   }
+
+  public func object(_ id: DurableObjectID, locationHint: LocationHint? = nil) throws(WorkersError) -> Fetcher {
+    let options = makeObject(["locationHint": locationHint?.rawValue])
+    guard let stub = try object.call("get", [id.object, options]).object else { throw .unexpectedValue("get") }
+    return Fetcher(object: stub)
+  }
+
+  /// The ID that always belongs to this name.
+  public func id(named name: String) throws(WorkersError) -> DurableObjectID {
+    guard let id = try object.call("idFromName", [name]).object else { throw .unexpectedValue("idFromName") }
+    return try DurableObjectID(id)
+  }
+
+  /// The ID for the text of an earlier one. Throws `.javaScript` for any other text, and for an ID of another class.
+  public func id(from string: String) throws(WorkersError) -> DurableObjectID {
+    guard let id = try object.call("idFromString", [string]).object else { throw .unexpectedValue("idFromString") }
+    return try DurableObjectID(id)
+  }
+
+  /// A new ID that nobody can guess. Store its `string`, because no name leads to it.
+  public func newUniqueID() throws(WorkersError) -> DurableObjectID {
+    guard let id = try object.call("newUniqueId").object else { throw .unexpectedValue("newUniqueId") }
+    return try DurableObjectID(id)
+  }
+
+  /// The objects that run and store data only within a jurisdiction. The same name leads to another object there.
+  public func jurisdiction(_ jurisdiction: Jurisdiction) throws(WorkersError) -> DurableObjectNamespace {
+    guard let namespace = try object.call("jurisdiction", [jurisdiction.rawValue]).object else {
+      throw .unexpectedValue("jurisdiction")
+    }
+    return DurableObjectNamespace(object: namespace)
+  }
+
+  /// Where to create an object, such as `"apac"`.
+  /// See [the list](https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint).
+  public struct LocationHint: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+
+  /// A jurisdiction, such as `"eu"`.
+  /// See [the list](https://developers.cloudflare.com/durable-objects/reference/data-location/#restrict-durable-objects-to-a-jurisdiction).
+  public struct Jurisdiction: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
+
+/// Identifies a Durable Object of one class.
+public struct DurableObjectID: Equatable, CustomStringConvertible {
+  let object: JSObject
+  /// 64 hexadecimal digits. Store it and pass it to `DurableObjectNamespace.id(from:)` later.
+  public let string: String
+  /// The name it was made from, if the runtime knows it.
+  public let name: String?
+
+  public var description: String { string }
+
+  init(_ object: JSObject) throws(WorkersError) {
+    guard let string = try object.call("toString").string else { throw .unexpectedValue("DurableObjectId") }
+    self.object = object
+    self.string = string
+    name = object["name"].string
+  }
+
+  public static func == (a: Self, b: Self) -> Bool { a.string == b.string }
 }
 
 /// The storage of a Durable Object whose class is in `new_sqlite_classes`.
@@ -76,8 +229,83 @@ public struct DurableObjectStorage {
     _ = try values().call("put", [key, try parseJSON(json)])
   }
 
-  public func delete(_ key: String) throws(WorkersError) {
-    _ = try values().call("delete", [key])
+  /// Returns whether there was a value.
+  @discardableResult
+  public func delete(_ key: String) throws(WorkersError) -> Bool {
+    try values().call("delete", [key]).boolean ?? false
+  }
+
+  public struct Entry: Sendable, Equatable {
+    public let key: String
+    public let json: String
+  }
+
+  /// The values as JSON, in the order of the keys. Set a `limit` where there can be many, because all of them are read into
+  /// memory.
+  ///
+  /// - Parameters:
+  ///   - start: The first key to read.
+  ///   - startAfter: Reads what follows this key, instead of `start`. Pass the last key of a page to read the next one.
+  ///   - end: Reads only what is before this key.
+  ///   - reverse: Reads from the last key to the first.
+  public func list(
+    prefix: String? = nil, start: String? = nil, startAfter: String? = nil, end: String? = nil, reverse: Bool = false, limit: Int? = nil
+  ) throws(WorkersError) -> [Entry] {
+    let options = makeObject([
+      "prefix": prefix, "start": start, "startAfter": startAfter, "end": end, "reverse": reverse, "limit": limit,
+    ])
+    guard let array = try JSObject.global.Array.object?.call("from", [try values().call("list", [options])]).object else {
+      throw .unexpectedValue("storage.list")
+    }
+    var entries: [Entry] = []
+    for index in 0..<Int(array.length.number ?? 0) {
+      guard let entry = array[index].object, let key = entry[0].string else { throw .unexpectedValue("storage.list") }
+      guard let json = try stringifyJSON(entry[1]) else { throw .unexpectedValue("storage.\(key)") }
+      entries.append(Entry(key: key, json: json))
+    }
+    return entries
+  }
+
+  /// Runs one SQL statement on the database of this object and reads all rows.
+  ///
+  /// The class must be in `new_sqlite_classes`. In a text with several statements, the values and the rows belong to the last
+  /// one, and what the first ones wrote stays if a later one fails.
+  ///
+  /// There is no `await`, so no other event runs in between. Use `transaction` instead of `BEGIN`.
+  @discardableResult
+  public func run(_ statement: SQLStatement) throws(WorkersError) -> DurableObjectQueryResult {
+    var arguments: [any ConvertibleToJSValue] = [statement.sql]
+    for binding in statement.bindings { arguments.append(try binding.javaScriptValue()) }
+    guard let cursor = try object.property("sql").object?.call("exec", arguments).object, let names = cursor["columnNames"].object,
+      let array = try cursor.call("raw").object?.call("toArray").object
+    else { throw .unexpectedValue("storage.sql") }
+    var columns: [String] = []
+    for index in 0..<Int(names.length.number ?? 0) { columns.append(names[index].string ?? "") }
+    var rows: [SQLRow] = []
+    for index in 0..<Int(array.length.number ?? 0) {
+      guard let row = array[index].object else { throw .unexpectedValue("storage.sql") }
+      var values: [SQLValue] = []
+      for column in columns.indices { values.append(try SQLValue(row[column])) }
+      rows.append(SQLRow(columns: columns, values: values))
+    }
+    return DurableObjectQueryResult(
+      rows: rows, rowsRead: cursor["rowsRead"].integer ?? 0, rowsWritten: cursor["rowsWritten"].integer ?? 0)
+  }
+
+  /// The size of the database in bytes. It includes the values of `putJSON`.
+  public var databaseSize: Int64 {
+    get throws(WorkersError) {
+      guard let size = try object.property("sql").object?.property("databaseSize").integer else { throw .unexpectedValue("storage.sql") }
+      return size
+    }
+  }
+
+  /// Deletes everything this object stores: tables, values and the alarm. An object that stores nothing costs nothing.
+  ///
+  /// `prepare` does not run again for the instance in memory. Make the tables again if it handles more requests.
+  /// The alarm stays if `compatibility_date` is before 2026-02-24.
+  public func deleteAll() async throws(WorkersError) {
+    _ = try await object.callAsync("deleteAll")
   }
 
   /// Undoes every write in `body` if it throws.
@@ -117,7 +345,15 @@ public struct DurableObjectStorage {
   }
 
   private func values() throws(WorkersError) -> JSObject {
-    guard let values = object["kv"].object else { throw .unexpectedValue("storage.kv") }
+    guard let values = try object.property("kv").object else { throw .unexpectedValue("storage.kv") }
     return values
   }
+}
+
+/// What a statement on the storage of a Durable Object returned.
+public struct DurableObjectQueryResult: Sendable, Equatable {
+  public let rows: [SQLRow]
+  /// Cloudflare bills the rows that were read and written.
+  public let rowsRead: Int64
+  public let rowsWritten: Int64
 }
