@@ -35,15 +35,24 @@ public struct Response: Sendable {
       status: response.status, headers: response.headers, body: try await response.body(maximumSize: maximumBodySize))
   }
 
+  /// The response to send. An invalid one becomes a status 500.
   func jsObject() -> JSObject {
+    do {
+      return try validJSObject()
+    } catch {
+      Console.error("Invalid response: \(describe(error))")
+      return JSObject.global.Response.function!.new(JSValue.null, makeObject(["status": 500]))
+    }
+  }
+
+  func validJSObject() throws(WorkersError) -> JSObject {
     let allowsBody = ![101, 204, 205, 304].contains(status.code)
     let content: JSValue = allowsBody && !body.isEmpty ? JSUint8Array(body).jsValue : .null
     let options = makeObject(["status": status.code, "headers": headers.jsArray()])
     do {
       return try JSObject.global.Response.function!.throws.new(content, options)
     } catch {
-      Console.error("Invalid response: \(describe(error))")
-      return JSObject.global.Response.function!.new(JSValue.null, makeObject(["status": 500]))
+      throw WorkersError((error as? JSException)?.thrownValue ?? .undefined)
     }
   }
 }

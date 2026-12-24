@@ -32,6 +32,11 @@ try {
   const cookies = await proxy("/cookies");
   assert.deepEqual(cookies.headers.getSetCookie(), ["a=1", "b=2"]);
   assert.equal((await proxy("/redirect")).status, 302);
+  const followed = await worker.fetch(`/follow?url=${encodeURIComponent(origin + "/redirect")}`);
+  assert.deepEqual([followed.status, await followed.text()], [200, "upstream /"]);
+  assert.equal(await (await worker.fetch("/cache?key=a")).text(), "new true 206 2");
+  assert.equal(await (await worker.fetch("/cache?key=a")).text(), "stored 値");
+  assert.equal(await (await worker.fetch("/client")).text(), "true false");
 
   assert.equal((await worker.fetch("/fail")).status, 500);
   assert.equal((await worker.fetch("/missing")).status, 404);
@@ -107,6 +112,11 @@ try {
       "blocked before during after",
       "empty true 0 0 true",
     ].join("\n"),
+  );
+
+  assert.equal(
+    await (await worker.fetch("/bindings")).text(),
+    '{"size":3,"names":["一"]} true user app true 200 hello from an asset 404',
   );
 
   const statuses = [];

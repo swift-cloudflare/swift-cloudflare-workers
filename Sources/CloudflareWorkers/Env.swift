@@ -10,6 +10,37 @@ public struct Env {
     return value
   }
 
+  /// A variable that is not text in `wrangler.jsonc`, such as a list or an object, as JSON.
+  public func json(_ name: String) throws(WorkersError) -> String {
+    let value = object[name]
+    // A binding is an object of a class. The JSON of some holds a password.
+    if let variable = value.object, let constructor = variable["constructor"].object,
+      constructor != JSObject.global.Object.object, constructor != JSObject.global.Array.object
+    {
+      throw .missingBinding(name)
+    }
+    guard let json = try stringifyJSON(value) else { throw .missingBinding(name) }
+    return json
+  }
+
+  /// A secret of the [Secrets Store](https://developers.cloudflare.com/secrets-store/), by its `binding`.
+  public func storedSecret(_ name: String) async throws(WorkersError) -> String {
+    guard let secret = try await binding(name, providing: "get").callAsync("get").string else { throw .missingBinding(name) }
+    return secret
+  }
+
+  /// The version of this Worker, by the `binding` of `version_metadata`.
+  public func version(_ name: String) throws(WorkersError) -> WorkerVersion {
+    guard let version = object[name].object, let id = version["id"].string else { throw .missingBinding(name) }
+    return WorkerVersion(id: id, tag: version["tag"].string ?? "", timestamp: version["timestamp"].string ?? "")
+  }
+
+  /// Where to reach a database through Hyperdrive, by its `binding`. This library has no driver to connect with.
+  public func hyperdrive(_ name: String) throws(WorkersError) -> Hyperdrive {
+    guard let hyperdrive = object[name].object, try hyperdrive.property("connectionString").string != nil else { throw .missingBinding(name) }
+    return try Hyperdrive(hyperdrive)
+  }
+
   /// Every variable and secret whose value is text. It contains the secrets, so do not log it.
   public var variables: [String: String] {
     guard let names = try? JSObject.global.Object.object?.call("keys", [object]).object else { return [:] }
@@ -38,7 +69,19 @@ public struct Env {
     Queue(object: try binding(name.rawValue, providing: "sendBatch"))
   }
 
-  /// A service binding to another Worker.
+  public func analytics(_ name: AnalyticsDataset.Name) throws(WorkersError) -> AnalyticsDataset {
+    AnalyticsDataset(object: try binding(name.rawValue, providing: "writeDataPoint"))
+  }
+
+  public func pipeline(_ name: Pipeline.Name) throws(WorkersError) -> Pipeline {
+    Pipeline(object: try binding(name.rawValue, providing: "send"))
+  }
+
+  public func dispatchNamespace(_ name: DispatchNamespace.Name) throws(WorkersError) -> DispatchNamespace {
+    DispatchNamespace(object: try binding(name.rawValue, providing: "get"))
+  }
+
+  /// A service binding to another Worker, or the binding of the static assets.
   public func service(_ name: Fetcher.Name) throws(WorkersError) -> Fetcher {
     Fetcher(object: try binding(name.rawValue, providing: "fetch"))
   }
