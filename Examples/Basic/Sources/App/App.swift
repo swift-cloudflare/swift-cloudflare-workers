@@ -225,6 +225,28 @@ struct App: Worker {
     case (.get, "/rpc"):
       return Response(try await checkRPC(env))
 
+    case (.post, "/stream/image"):
+      guard let (first, second) = try request.stream?.tee() else { return Response(status: .badRequest) }
+      let images = try env.images("IMAGES")
+      let info: Images.Info
+      do {
+        info = try await images.info(first)
+      } catch {
+        await second.cancel()
+        throw error
+      }
+      let image = try await images.input(second).resized(width: 2).transformed(#"{"rotate":90}"#).output("image/webp")
+      let headers: HTTPFields = [.contentType: image.contentType, .eTag: "\"\(info.format) \(info.width ?? 0)x\(info.height ?? 0)\""]
+      return Response(headers: headers, stream: image.stream)
+
+    case (.get, "/browser"):
+      do {
+        // This browser runs only at Cloudflare, so the test needs no Chrome.
+        return Response("\(try await env.browser("BROWSER").run(.markdown, #"{"html":"<p>a</p>","browser":"kitesurf"}"#).status.code)")
+      } catch .javaScript(_, let message) {
+        return Response(message)
+      }
+
     case (.get, "/fail"):
       throw NotAllowed()
 

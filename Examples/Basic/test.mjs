@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, get } from "node:http";
 import { createServer as createTCPServer } from "node:net";
+import { crc32, deflateSync } from "node:zlib";
 import { unstable_dev } from "wrangler";
 
 let openGate;
@@ -82,6 +83,24 @@ try {
     await (await worker.fetch("/rpc")).text(),
     ["echo true true", "error NotFound no such thing", "unknown", "hidden", "count 7 rpc 7", "refused TypeError not a number"].join("\n"),
   );
+
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), ends = Buffer.alloc(8);
+    ends.writeUInt32BE(data.length, 0), ends.writeUInt32BE(crc32(body), 4);
+    return Buffer.concat([ends.subarray(0, 4), body, ends.subarray(4)]);
+  };
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", Buffer.from([0, 0, 0, 8, 0, 0, 0, 4, 8, 0, 0, 0, 0])),
+    chunk("IDAT", deflateSync(Buffer.alloc(9 * 4))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  const image = await worker.fetch("/stream/image", { method: "POST", body: png });
+  assert.deepEqual([image.status, image.headers.get("content-type"), image.headers.get("etag")], [200, "image/webp", '"image/png 8x4"']);
+  assert.equal(Buffer.from(await image.arrayBuffer()).toString("latin1", 8, 12), "WEBP");
+  assert.equal((await worker.fetch("/stream/image", { method: "POST", body: "no image" })).status, 500);
+
+  assert.match((await (await worker.fetch("/browser")).text()).toLowerCase(), /kitesurf/);
 
   const { port } = tcp.address();
   const mask = (text) => Buffer.from(text).map((byte) => byte ^ 1).toString("latin1");
