@@ -46,6 +46,24 @@ public struct R2Bucket {
     return object
   }
 
+  /// Stores what comes from a stream. R2 must know its size: use `ByteStream.withSize`, unless it is the body of another object, or of a
+  /// request or a response that has a `Content-Length` and is not compressed.
+  @discardableResult
+  public func put(
+    _ key: String, _ stream: ByteStream, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:]
+  ) async throws(WorkersError) -> R2Object {
+    guard let object = try await put(key, stream.object.jsValue, httpMetadata, customMetadata, nil) else { throw .unexpectedValue("put") }
+    return object
+  }
+
+  /// Stores the object only if the one that is there now meets the condition. Returns `nil` if it does not.
+  public func put(
+    _ key: String, _ stream: ByteStream, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    onlyIf condition: R2Condition
+  ) async throws(WorkersError) -> R2Object? {
+    try await put(key, stream.object.jsValue, httpMetadata, customMetadata, condition)
+  }
+
   /// Stores the object only if the one that is there now meets the condition. Returns `nil` if it does not.
   public func put(
     _ key: String, _ body: [UInt8], httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
@@ -126,7 +144,7 @@ public struct R2Bucket {
     let options = makeObject([
       "httpMetadata": httpMetadata.jsObject(), "customMetadata": try jsObject(customMetadata), "onlyIf": try condition?.jsObject(),
     ])
-    let value = try await object.callAsync("put", [key, body, options])
+    let value = try await object.sendBody("put", [key, body, options], body)
     guard !value.isNull else { return nil }
     return try R2Object(value)
   }
@@ -180,6 +198,14 @@ public struct R2HTTPMetadata: Sendable, Equatable {
 public struct R2ObjectBody {
   let object: JSObject
   public let metadata: R2Object
+
+  /// The body in parts. Use it instead of `body`.
+  public var stream: ByteStream {
+    get throws(WorkersError) {
+      guard let stream = object["body"].object else { throw .unexpectedValue("body") }
+      return ByteStream(stream)
+    }
+  }
 
   /// Reads the body into memory. Call it once. Throws `.bodyTooLarge` for a body longer than `maximumSize` bytes.
   ///
@@ -259,7 +285,16 @@ public struct R2MultipartUpload {
   ///
   /// - Parameter number: From 1 to 10000. It gives the order of the parts, which can arrive in any order.
   public func uploadPart(_ number: Int, _ body: [UInt8]) async throws(WorkersError) -> R2UploadedPart {
-    guard let part = try await object.callAsync("uploadPart", [number, JSUint8Array(body).jsValue]).object,
+    try await uploadPart(number, JSUint8Array(body).jsValue)
+  }
+
+  /// Stores a part from a stream whose size R2 knows, as for `R2Bucket.put`.
+  public func uploadPart(_ number: Int, _ stream: ByteStream) async throws(WorkersError) -> R2UploadedPart {
+    try await uploadPart(number, stream.object.jsValue)
+  }
+
+  private func uploadPart(_ number: Int, _ body: JSValue) async throws(WorkersError) -> R2UploadedPart {
+    guard let part = try await object.sendBody("uploadPart", [number, body], body).object,
       let etag = part["etag"].string
     else { throw .unexpectedValue("uploadPart") }
     return R2UploadedPart(number: number, etag: etag)
@@ -376,4 +411,16 @@ private func strings(in object: JSObject?) throws(WorkersError) -> [String: Stri
     strings[name] = value
   }
   return strings
+}
+
+extension JSObject {
+  /// Drops a stream that the bucket refused, so the one who writes it ends.
+  fileprivate func sendBody(_ method: String, _ arguments: [any ConvertibleToJSValue], _ body: JSValue) async throws(WorkersError) -> JSValue {
+    do {
+      return try await callAsync(method, arguments)
+    } catch {
+      if let stream = body.object, stream["getReader"].function != nil { await ByteStream(stream).cancel() }
+      throw error
+    }
+  }
 }

@@ -31,6 +31,11 @@ public struct Cache {
     return try await Response(response, maximumBodySize: maximumBodySize)
   }
 
+  /// Like `match`, but returns before the body is read. Then call `IncomingResponse.body` or `cancel`, or use its `stream`.
+  public func open(_ request: Request) async throws(WorkersError) -> IncomingResponse? {
+    try await object.callAsync("match", [request.jsObject()]).object.map { object throws(WorkersError) in try IncomingResponse(object) }
+  }
+
   /// Stores the response for as long as its `Cache-Control` says.
   ///
   /// The URL and the method are the key. The headers of the request are not, so never store what depends on who asks. The

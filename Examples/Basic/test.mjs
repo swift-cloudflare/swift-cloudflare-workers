@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, get } from "node:http";
 import { unstable_dev } from "wrangler";
 
+let openGate;
+const gate = new Promise((resolve) => { openGate = resolve; });
 const upstream = createServer((request, response) => {
+  if (request.url === "/gate") return gate.then(() => response.end(" second"));
   if (request.url === "/redirect") return response.writeHead(302, { Location: "/" }).end();
   setTimeout(() => {
     response.writeHead(200, [["Set-Cookie", "a=1"], ["Set-Cookie", "b=2"]].flat());
@@ -28,6 +31,30 @@ try {
   const echoed = await worker.fetch("/echo", { method: "POST", body: bytes, headers: { "X-Test": "yes" } });
   assert.equal(echoed.headers.get("x-test"), "yes");
   assert.deepEqual(new Uint8Array(await echoed.arrayBuffer()), bytes);
+
+  const large = Uint8Array.from({ length: 5_000_000 }, (_, i) => i % 251);
+  const inverted = await worker.fetch("/stream/invert", { method: "POST", body: large });
+  assert.deepEqual(Buffer.from(await inverted.arrayBuffer()), Buffer.from(large.map((byte) => ~byte)));
+  const later = (await worker.fetch(`/stream/later?url=${encodeURIComponent(origin + "/gate")}`)).body.getReader();
+  assert.equal(new TextDecoder().decode((await later.read()).value), "first");
+  openGate();
+  assert.equal(new TextDecoder().decode((await later.read()).value), " second");
+  assert.equal((await later.read()).done, true);
+  await assert.rejects(async () => (await worker.fetch("/stream/broken")).text());
+  assert.equal(await (await worker.fetch("/stream/endless")).text(), "5000");
+  assert.equal(await (await worker.fetch("/stream/file?size=5000000", { method: "PUT", body: large })).text(), "5000000 9");
+  assert.equal(await (await worker.fetch("/stream/count", { method: "POST", body: large })).text(), "5000000");
+  assert.equal(await (await worker.fetch("/stream/short")).text(), "failed");
+  const left = (await worker.fetch("/stream/left")).body.getReader();
+  await left.read();
+  await left.cancel();
+  const streamed = await worker.fetch("/stream/file?key=stream");
+  assert.deepEqual(Buffer.from(await streamed.arrayBuffer()), Buffer.from(large));
+  assert.equal(await (await worker.fetch("/stream/file?key=sized")).text(), "値値値");
+  // `worker.fetch` hides this header.
+  const sized = { host: worker.address, port: worker.port, path: "/stream/file?key=sized", headers: { "Accept-Encoding": "identity" } };
+  const head = await new Promise((resolve, reject) => get(sized, (response) => resolve(response.resume().headers)).on("error", reject));
+  assert.equal(head["content-length"], "9");
 
   const cookies = await proxy("/cookies");
   assert.deepEqual(cookies.headers.getSetCookie(), ["a=1", "b=2"]);
@@ -62,6 +89,7 @@ try {
     }
     assert.fail(`${key} was never written`);
   };
+  assert.equal(await eventually("stream-left"), "yes");
   for (const job of ["steady", "flaky"]) {
     assert.equal((await worker.fetch("/jobs", { method: "POST", body: job })).status, 202);
   }

@@ -24,6 +24,12 @@ public protocol Worker: Sendable {
   /// status 500 in plain text, after logging `error`.
   func responseToUnreadableBody(for request: HTTPRequest, error: WorkersError) -> Response
 
+  /// Whether `fetch` gets the body of this request as `Request.stream` instead of `Request.body`. The default is `false`.
+  ///
+  /// `maximumBodySize` and `responseToUnreadableBody` do not apply then. Collect the body with `ByteStream.bytes(maximumSize:)`
+  /// or count the bytes yourself where a client could send too many. If the client breaks off, reading throws in `fetch`.
+  func streamsBody(of request: HTTPRequest) -> Bool
+
   nonisolated(nonsending) func fetch(
     _ request: Request,
     env: Env,
@@ -69,6 +75,8 @@ extension Worker {
   public static var workflows: [String: any Workflow.Type] { [:] }
 
   public func maximumBodySize(for request: HTTPRequest) -> Int? { nil }
+
+  public func streamsBody(of request: HTTPRequest) -> Bool { false }
 
   public func responseToOversizedBody(for request: HTTPRequest) -> Response {
     Response("Content Too Large", status: .contentTooLarge)
@@ -128,7 +136,11 @@ extension Worker {
           request = Request(head: try Request.head(of: object))
           request.cf = CloudflareProperties(object["cf"].object)
           do throws(WorkersError) {
-            request.body = try await readBody(of: object, limit: worker.maximumBodySize(for: request.head))
+            if worker.streamsBody(of: request.head) {
+              request.stream = object["body"].object.map { ByteStream($0) }
+            } else {
+              request.body = try await readBody(of: object, limit: worker.maximumBodySize(for: request.head))
+            }
           } catch .bodyTooLarge {
             return .object(worker.responseToOversizedBody(for: request.head).jsObject())
           } catch {
@@ -138,7 +150,7 @@ extension Worker {
           return .object(context.failure.passesThrough ? try response.validJSObject() : response.jsObject())
         } catch {
           // The runtime goes to the origin only if it sees the error.
-          if failure?.passesThrough == true, request.body.isEmpty { throw report(error, event: "fetch") }
+          if failure?.passesThrough == true, request.body.isEmpty, request.stream == nil { throw report(error, event: "fetch") }
           Console.error("Uncaught error: \(describe(error))")
           return .object(Response("Internal Server Error", status: .internalServerError).jsObject())
         }

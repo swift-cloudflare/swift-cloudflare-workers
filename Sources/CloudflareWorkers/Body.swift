@@ -20,13 +20,16 @@ func readBody(of message: JSObject, limit: Int?) async throws(WorkersError) -> [
   }
   guard let reader = try stream.call("getReader").object else { throw .unexpectedValue("body") }
   var body: [UInt8] = []
-  while let chunk = try await reader.callAsync("read").object, chunk["done"].boolean != true {
-    let bytes = copyBytes(chunk["value"])
-    guard body.count + bytes.count <= limit else {
-      _ = try? await reader.callAsync("cancel")
-      throw .bodyTooLarge(limit: limit)
+  do throws(WorkersError) {
+    while true {
+      let (bytes, isLast) = try await reader.readPart()
+      if isLast { break }
+      guard body.count + bytes.count <= limit else { throw .bodyTooLarge(limit: limit) }
+      body += bytes
     }
-    body += bytes
+  } catch {
+    _ = try? await reader.callAsync("cancel")
+    throw error
   }
   return body
 }

@@ -10,6 +10,8 @@ final class Counter: DurableObject {
     self.state = state
   }
 
+  func streamsBody(of request: HTTPRequest) -> Bool { request.path?.hasPrefix("/stream/") == true }
+
   func prepare() async throws {
     try createTables()
   }
@@ -22,6 +24,13 @@ final class Counter: DurableObject {
     switch (request.method, request.path) {
     case (.post, "/count"):
       return Response("\(try add(1))")
+    case (.post, "/stream/count"):
+      guard let source = request.stream else { return Response(status: .badRequest) }
+      return Response(stream: try ByteStream { writer in
+        var count = 0
+        for try await part in source { count += part.count }
+        try await writer.write("\(count)")
+      })
     case (.post, "/count/later"):
       try await storage.setAlarm(atMilliseconds: 1)
       return Response(status: .accepted)

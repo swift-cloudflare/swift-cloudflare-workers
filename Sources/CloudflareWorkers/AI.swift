@@ -11,7 +11,7 @@ public struct AI {
     case bytes([UInt8])
   }
 
-  /// Runs a model and waits for the whole answer.
+  /// Runs a model and waits for the whole answer. `stream` gives the answer in parts.
   ///
   /// - Parameters:
   ///   - model: A name from [the list](https://developers.cloudflare.com/workers-ai/models/), such as
@@ -29,10 +29,27 @@ public struct AI {
   }
 }
 
+extension AI {
+  /// Runs a model that answers in parts, such as a language model. Pass the stream on with the content type
+  /// `text/event-stream`. Each event holds a piece of the answer as JSON.
+  ///
+  /// The parameters are those of `run`. `"stream":true` is added to the input.
+  public func stream(_ model: String, _ input: String, gateway: String? = nil) async throws(WorkersError) -> ByteStream {
+    let options = makeObject(["gateway": try gateway.map(parseJSON)])
+    guard let input = try parseJSON(input).object else { throw .unexpectedValue("input") }
+    input["stream"] = .boolean(true)
+    guard let output = try await object.callAsync("run", [model, input, options]).object, output["getReader"].function != nil else {
+      throw .unexpectedValue("run")
+    }
+    return ByteStream(output)
+  }
+}
+
 /// An index of Vectorize, of the version that Wrangler creates since 2024. The older version answers differently, so this
 /// throws for it, even where a change succeeded.
 ///
-/// It runs only at Cloudflare. For local development set `"remote": true` on the binding, which uses the real index. Changes appear in queries after some seconds.
+/// It runs only at Cloudflare. For local development set `"remote": true` on the binding, which uses the real index. Changes
+/// appear in queries after some seconds.
 public struct VectorIndex {
   let object: JSObject
 

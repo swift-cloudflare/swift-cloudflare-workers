@@ -9,6 +9,8 @@ struct App: Worker {
 
   func maximumBodySize(for request: HTTPRequest) -> Int? { 200_000 }
 
+  func streamsBody(of request: HTTPRequest) -> Bool { request.path?.hasPrefix("/stream/") == true }
+
   func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response {
     switch (request.method, request.path) {
     case (.get, "/"):
@@ -74,6 +76,9 @@ struct App: Worker {
       let counter = try env.durableObjects(.counters).object(named: request.query("name") ?? "default")
       return try await counter.fetch(request)
 
+    case (.post, "/stream/count"):
+      return try await env.durableObjects(.counters).object(named: "stream").open(request).response
+
     case (.get, "/count/storage"):
       return try await env.durableObjects(.counters).object(named: "storage", locationHint: "weur").fetch(request)
 
@@ -134,6 +139,15 @@ struct App: Worker {
     case (.get, "/signup"):
       let status = try await env.workflow("SIGNUP").instance(request.query("id") ?? "").status()
       return Response("\(status.name) \(status.output ?? "-") \(status.error ?? "-")")
+
+    case (.post, "/stream/invert"):
+      guard let source = request.stream else { return Response(status: .badRequest) }
+      return Response(stream: try ByteStream { writer in
+        for try await part in source { try await writer.write(part.map { ~$0 }) }
+      })
+
+    case (_, "/stream/later"), (_, "/stream/broken"), (_, "/stream/endless"), (_, "/stream/left"), (_, "/stream/short"), (_, "/stream/file"):
+      return try await answerWithStream(request, env: env, context: context)
 
     case (.get, "/fail"):
       throw NotAllowed()
