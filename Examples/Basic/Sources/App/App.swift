@@ -25,6 +25,9 @@ struct App: Worker {
       try await env.kv(.cache).put(request.query("key") ?? "default", request.text, expirationTTL: 60)
       return Response(status: .noContent)
 
+    case (.get, "/kv/metadata"):
+      return Response(try await checkKV(env.kv(.cache)))
+
     case (.post, "/echo"):
       return Response(headers: request.headers, body: request.body)
 
@@ -37,6 +40,11 @@ struct App: Worker {
       let id = request.query("id") ?? ""
       try context.waitUntil { try await cache.put("later-\(id)", "done \(id)") }
       return Response("accepted \(id)")
+
+    case (.post, "/jobs/batch"):
+      let names = request.text.split(separator: ",").map { String($0) }
+      try await env.queue(.jobs).sendBatch(names.map { OutgoingMessage(.text($0), delaySeconds: 1) })
+      return Response("queued", status: .accepted)
 
     case (.post, "/jobs"):
       try await env.queue(.jobs).send(.text(request.text))
@@ -84,6 +92,7 @@ struct App: Worker {
   }
 
   func scheduled(_ event: ScheduledEvent, env: Env, context: ExecutionContext) async throws {
+    try event.noRetry()
     try await env.kv(.cache).put("cron", event.cron)
   }
 }

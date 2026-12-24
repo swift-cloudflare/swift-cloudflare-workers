@@ -70,9 +70,7 @@ public struct R2Bucket {
   /// The runtime accepts up to 1000 keys at once.
   public func delete(_ keys: [String]) async throws(WorkersError) {
     guard !keys.isEmpty else { return }
-    let array = JSObject.global.Array.function!.new()
-    for (index, key) in keys.enumerated() { array[index] = key.jsValue }
-    _ = try await object.callAsync("delete", [array])
+    _ = try await object.callAsync("delete", [makeArray(keys)])
   }
 
   /// The objects in the order of their keys, up to 1000 at once. There can be fewer than `limit` even if more follow, so
@@ -84,11 +82,7 @@ public struct R2Bucket {
   public func list(
     prefix: String? = nil, delimiter: String? = nil, limit: Int? = nil, cursor: String? = nil, includesMetadata: Bool = false
   ) async throws(WorkersError) -> R2List {
-    let include = JSObject.global.Array.function!.new()
-    if includesMetadata {
-      include[0] = "httpMetadata".jsValue
-      include[1] = "customMetadata".jsValue
-    }
+    let include = makeArray(includesMetadata ? ["httpMetadata", "customMetadata"] : [])
     let options = makeObject(["prefix": prefix, "delimiter": delimiter, "limit": limit, "cursor": cursor, "include": include])
     guard let result = try await object.callAsync("list", [options]).object, let list = result["objects"].object,
       let truncated = result["truncated"].boolean

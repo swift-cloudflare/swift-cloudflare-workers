@@ -36,6 +36,23 @@ func makeObject(_ properties: KeyValuePairs<String, (any ConvertibleToJSValue)?>
   return object
 }
 
+func makeArray(_ strings: [String]) -> JSObject {
+  let array = JSObject.global.Array.function!.new()
+  for (index, string) in strings.enumerated() { array[index] = string.jsValue }
+  return array
+}
+
+/// The JavaScript value that `json` describes.
+func parseJSON(_ json: String) throws(WorkersError) -> JSValue {
+  guard let parser = JSObject.global.JSON.object else { throw .unexpectedValue("JSON") }
+  return try parser.call("parse", [json])
+}
+
+/// `nil` for a value that JSON has no text for, such as `undefined`.
+func stringifyJSON(_ value: JSValue) throws(WorkersError) -> String? {
+  try JSObject.global.JSON.object?.call("stringify", [value]).string
+}
+
 func copyBytes(_ arrayBuffer: JSValue) -> [UInt8] {
   let view = JSUint8Array(unsafelyWrapping: JSUint8Array.constructor!.new(arrayBuffer))
   let length = view.length

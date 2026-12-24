@@ -16,4 +16,9 @@ public struct ScheduledEvent {
     self.cron = cron
     scheduledTimeMilliseconds = time
   }
+
+  /// Asks the runtime not to run this again if it fails.
+  public func noRetry() throws(WorkersError) {
+    _ = try object.call("noRetry")
+  }
 }

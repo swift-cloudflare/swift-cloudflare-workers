@@ -67,7 +67,20 @@ extension QueueContent {
 }
 ```
 
+To give messages of a batch their own delay, send `OutgoingMessage("later", delaySeconds: 60)`. `event.noRetry()` asks the runtime not to run a failed cron trigger again.
+
 Returning acknowledges every message you did not retry. Throwing retries every message you did not acknowledge, so a message can arrive more than once.
+
+## KV
+
+```swift
+let cache = try env.kv(.cache)
+try await cache.put("user/1", json, expirationTTL: 3600, metadata: #"{"version":2}"#)
+let entry = try await cache.getWithMetadata("user/1")
+let users = try await cache.get(["user/1", "user/2"])
+```
+
+Metadata is JSON as text. `list` returns it too, with the time each key goes away, so small values can live in the metadata and be read without a `get` for each key.
 
 ## D1
 
