@@ -55,7 +55,7 @@ func log(_ database: D1Database) -> String? {
 @Suite struct StructuredQueriesOnD1 {
   @Test func bindsTheValuesOfAQuery() throws {
     let title = "'; DROP TABLE reminders; --"
-    let statement = try D1Statement(Reminder.where { $0.title.eq(title) && $0.isCompleted.eq(true) && $0.listID.eq(7) })
+    let statement = try SQLStatement(Reminder.where { $0.title.eq(title) && $0.isCompleted.eq(true) && $0.listID.eq(7) })
     #expect(!statement.sql.contains("DROP"))
     #expect(statement.sql.count { $0 == "?" } == 3)
     #expect(statement.bindings == [.text(title), 1, 7])
@@ -64,27 +64,27 @@ func log(_ database: D1Database) -> String? {
   // D1 は数値をすべて REAL で渡す。CAST がないと整数の割り算が小数になり、INTEGER の列に 3.5 が入る。
   // + がないと、TEXT の列との比較で 7 が '007' にも一致する。
   @Test func bindsIntegersAsIntegers() throws {
-    let update = try D1Statement(Reminder.update { $0.listID /= 2 })
+    let update = try SQLStatement(Reminder.update { $0.listID /= 2 })
     #expect(update.sql.contains("+CAST(? AS INTEGER)"))
     #expect(update.bindings == [2])
-    let others = try D1Statement(Event.where { $0.ratio.eq(0.5) && $0.data.eq([1]) })
+    let others = try SQLStatement(Event.where { $0.ratio.eq(0.5) && $0.data.eq([1]) })
     #expect(!others.sql.contains("CAST"))
   }
 
   // SQLite のドライバーと同じ形で保存する。同じデータベースを両方から読めるようにするため。
   @Test func bindsEachTypeAsTheSQLiteDriverDoes() throws {
-    #expect(try D1Value(QueryBinding.bool(false)) == 0)
-    #expect(try D1Value(QueryBinding.date(Date(timeIntervalSince1970: 86_400.5))) == "1970-01-02 00:00:00.500")
-    #expect(try D1Value(QueryBinding.uuid(UUID(uuidString: "DEADBEEF-DEAD-BEEF-DEAD-BEEFDEADBEEF")!)) == "deadbeef-dead-beef-dead-beefdeadbeef")
-    #expect(try D1Value(QueryBinding.uint(7)) == 7)
-    #expect(try D1Value(QueryBinding.blob([0, 255])) == .blob([0, 255]))
-    #expect(try D1Value(QueryBinding.double(0.5)) == .real(0.5))
-    #expect(try D1Value(QueryBinding.null) == nil)
+    #expect(try SQLValue(QueryBinding.bool(false)) == 0)
+    #expect(try SQLValue(QueryBinding.date(Date(timeIntervalSince1970: 86_400.5))) == "1970-01-02 00:00:00.500")
+    #expect(try SQLValue(QueryBinding.uuid(UUID(uuidString: "DEADBEEF-DEAD-BEEF-DEAD-BEEFDEADBEEF")!)) == "deadbeef-dead-beef-dead-beefdeadbeef")
+    #expect(try SQLValue(QueryBinding.uint(7)) == 7)
+    #expect(try SQLValue(QueryBinding.blob([0, 255])) == .blob([0, 255]))
+    #expect(try SQLValue(QueryBinding.double(0.5)) == .real(0.5))
+    #expect(try SQLValue(QueryBinding.null) == nil)
   }
 
   @Test func refusesAValueThatCannotBeBound() async throws {
-    #expect(throws: WorkersError.unsupportedNumber) { _ = try D1Value(QueryBinding.uint(.max)) }
-    #expect(throws: Unencodable.self) { _ = try D1Value(QueryBinding.invalid(Unencodable())) }
+    #expect(throws: WorkersError.unsupportedNumber) { _ = try SQLValue(QueryBinding.uint(.max)) }
+    #expect(throws: Unencodable.self) { _ = try SQLValue(QueryBinding.invalid(Unencodable())) }
     // 2^53 を超える整数は、中核が送る前に断る。
     let database = try makeD1()
     await #expect(throws: WorkersError.unsupportedNumber) {
@@ -173,7 +173,7 @@ func log(_ database: D1Database) -> String? {
     #expect(try await database.run(Reminder.none.delete()) == D1Result(rows: [], changes: 0))
     #expect(try await database.run(RemindersList.insert { [RemindersList]() }) == D1Result(rows: [], changes: 0))
     #expect(log(database) == "[]")
-    #expect(throws: DescribedError.self) { _ = try D1Statement(Reminder.none.delete()) }
+    #expect(throws: DescribedError.self) { _ = try SQLStatement(Reminder.none.delete()) }
   }
 
   // Optional は missingRequiredColumn を nil と読むので、列が足りないことに気づけない。
