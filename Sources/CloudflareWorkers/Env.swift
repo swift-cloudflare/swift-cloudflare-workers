@@ -82,6 +82,16 @@ public struct Env {
     AI(object: try binding(name, providing: "run"))
   }
 
+  /// The `binding` of `images` in `wrangler.jsonc`.
+  public func images(_ name: String) throws(WorkersError) -> Images {
+    Images(object: try binding(name, providing: "input"))
+  }
+
+  /// The `binding` of `browser` in `wrangler.jsonc`.
+  public func browser(_ name: String) throws(WorkersError) -> Browser {
+    Browser(object: try binding(name, providing: "quickAction"))
+  }
+
   public func vectorIndex(_ name: VectorIndex.Name) throws(WorkersError) -> VectorIndex {
     VectorIndex(object: try binding(name.rawValue, providing: "query"))
   }

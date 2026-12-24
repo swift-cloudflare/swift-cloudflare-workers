@@ -6,6 +6,8 @@
   "vars": { "GREETING": "Hello", "LIMITS": { "size": 3, "names": ["一"] } },
   "workflows": [{ "binding": "SIGNUP", "name": "signup", "class_name": "Signup" }],
   "services": [{ "binding": "TOOLS", "service": "swift-cloudflare-workers-example", "entrypoint": "Tools" }],
+  "browser": { "binding": "BROWSER" },
+  "images": { "binding": "IMAGES" },
   "send_email": [{ "name": "MAIL" }],
   "version_metadata": { "binding": "VERSION" },
   "assets": { "directory": "./assets", "binding": "ASSETS" },

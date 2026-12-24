@@ -38,6 +38,7 @@ struct App: Worker {
 | `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
 | `Env.analytics`, `Env.pipeline`, `Env.hyperdrive`, `Env.dispatchNamespace` | Analytics Engine, Pipelines, Hyperdrive (connection details only), Workers for Platforms |
 | `Env.service("ASSETS")` | static assets |
+| `Env.images`, `Env.browser` | Images (transformations), Browser Run (Quick Actions) |
 | `Env.ai`, `Env.vectorIndex` | Workers AI, Vectorize |
 | `Fetcher.global.fetch` | `fetch()`, with a timeout, a limit on the response body, redirects and `cf` options |
 | `Fetcher.global.open` | `fetch()` that returns before the body is read |
@@ -367,6 +368,7 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 ## Limits
 
 - Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` there, or count the bytes.
+- Images covers transformations, not the images that Cloudflare stores. Browser Run covers Quick Actions, not Puppeteer or sessions.
 - RPC carries data only: no functions, streams or objects with methods.
 - R2 has no checksums, storage classes or customer keys (SSE-C).
 - `Response` cannot send a body that is already compressed. The runtime compresses it again.
