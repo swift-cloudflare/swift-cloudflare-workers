@@ -42,6 +42,7 @@ struct App: Worker {
 | `Fetcher.global.open` | `fetch()` that returns before the body is read |
 | `ByteStream` | `ReadableStream`: bodies that arrive or are sent in parts |
 | `Response.webSocket`, `Fetcher.webSocket`, `DurableObjectState.acceptWebSocket` | WebSockets: server, client, and with hibernation in Durable Objects |
+| `TCPSocket` | `connect()`: TCP connections with and without TLS |
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
@@ -107,6 +108,18 @@ guard request.headers[.origin] == "https://example.com" else { return Response("
 A client can send messages of up to 32 MiB faster than you read them. More than 32 MiB that wait close the connection. Change it with `accept(unreadLimit:)`.
 
 The properties of the object are gone after it slept. Keep what belongs to a connection with `socket.putAttachment(json)`, and the rest in the storage. Your `worker/index.js` must be the new one from the example.
+
+## TCP
+
+```swift
+let socket = try TCPSocket.connect(host: "gopher.floodgap.com", port: 70)
+try await socket.write("/\r\n")
+return Response(stream: try await socket.stream())
+```
+
+`read` gives the bytes that have arrived, which can be a part of a message or several. Use `security: .tls` for an encrypted connection, or `.startTLS` and `startTLS()` to encrypt it later. Your `worker/index.js` must be the new one from the example.
+
+Never connect to a host that a user names, unless it is in a list of the hosts you allow. Before `startTLS()`, check that nothing follows the answer of the server in what you read. What was read before the encryption can come from an attacker.
 
 ## Queues and cron
 

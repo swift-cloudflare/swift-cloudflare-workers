@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer, get } from "node:http";
+import { createServer as createTCPServer } from "node:net";
 import { unstable_dev } from "wrangler";
 
 let openGate;
@@ -13,6 +14,10 @@ const upstream = createServer((request, response) => {
   }, 50);
 });
 await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+const tcp = createTCPServer({ allowHalfOpen: true }, (socket) => {
+  socket.on("data", (data) => socket.write(data.map((byte) => byte ^ 1))).on("end", () => socket.end("bye")).on("error", () => {});
+});
+await new Promise((resolve) => tcp.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${upstream.address().port}`;
 const worker = await unstable_dev("worker/index.js", { config: "wrangler.jsonc", persist: false, experimental: { disableExperimentalWarning: true } });
 const proxy = (path) => worker.fetch(`/proxy?url=${encodeURIComponent(origin + path)}`, { redirect: "manual" });
@@ -55,6 +60,14 @@ try {
   const sized = { host: worker.address, port: worker.port, path: "/stream/file?key=sized", headers: { "Accept-Encoding": "identity" } };
   const head = await new Promise((resolve, reject) => get(sized, (response) => resolve(response.resume().headers)).on("error", reject));
   assert.equal(head["content-length"], "9");
+
+  const { port } = tcp.address();
+  const mask = (text) => Buffer.from(text).map((byte) => byte ^ 1).toString("latin1");
+  const viaTCP = (path, body) => worker.fetch(`${path}?port=${port}`, { method: "POST", body });
+  assert.equal(await (await viaTCP("/tcp", "hello")).text(), `${mask("hello")}${mask("end")}bye`);
+  assert.equal(await (await viaTCP("/tcp/stream", "hello")).text(), `${mask("hello")}bye`);
+  assert.equal(await (await worker.fetch("/tcp/refused")).text(), "read read failed");
+  assert.equal((await worker.fetch("/tcp?port=1", { method: "POST", body: "a" })).status, 500);
 
   const connect = async (path) => {
     const socket = new WebSocket(`ws://${worker.address}:${worker.port}${path}`);
@@ -288,4 +301,5 @@ try {
 } finally {
   await worker.stop();
   upstream.close();
+  tcp.close();
 }

@@ -172,6 +172,39 @@ struct App: Worker {
       }
       return Response("\(answers == [.text("一"), .bytes([0, 255])]) \(messages.close?.code ?? 0)")
 
+    case (.post, "/tcp"):
+      let socket = try TCPSocket.connect(host: "127.0.0.1", port: Int(request.query("port") ?? "") ?? 0)
+      try await socket.opened()
+      try await socket.write(request.body)
+      var answer: [UInt8] = []
+      while answer.count < request.body.count, let part = try await socket.read() { answer += part }
+      try await socket.write("end")
+      try await socket.finishWriting()
+      while let part = try await socket.read() { answer += part }
+      socket.close()
+      return Response(body: answer)
+
+    case (.post, "/tcp/stream"):
+      let socket = try TCPSocket.connect(host: "127.0.0.1", port: Int(request.query("port") ?? "") ?? 0)
+      try await socket.write(request.body)
+      try await socket.finishWriting()
+      return Response(stream: try await socket.stream())
+
+    case (.get, "/tcp/refused"):
+      var results: [String] = []
+      let reading = try TCPSocket.connect(host: "127.0.0.1", port: 1)
+      for _ in 0..<2 { do { results.append("\(try await reading.read()?.count ?? -1)") } catch { results.append("read") } }
+      let passing = try TCPSocket.connect(host: "127.0.0.1", port: 1)
+      // The connection has failed when this looks at it.
+      _ = try await env.kv(.cache).get("none")
+      do {
+        _ = try await passing.stream()
+        results.append("stream")
+      } catch {
+        results.append("failed")
+      }
+      return Response(results.joined(separator: " "))
+
     case (.get, "/fail"):
       throw NotAllowed()
 

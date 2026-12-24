@@ -1,7 +1,10 @@
 import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
+import { connect } from "cloudflare:sockets";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./generated/instantiate.js";
 import module from "./generated/App.wasm";
+
+globalThis.__swiftRuntime = { connect };
 
 let ready;
 
