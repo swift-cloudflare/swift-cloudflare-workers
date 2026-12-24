@@ -37,6 +37,16 @@ extension JSValue {
   }
 }
 
+/// The elements of an array or a typed array.
+func elements(of value: JSValue, in place: String) throws(WorkersError) -> [JSValue] {
+  guard let object = value.object else { throw .unexpectedValue(place) }
+  let isArray = try JSObject.global.Array.object?.call("isArray", [object]).boolean ?? false
+  let isView = try JSObject.global.ArrayBuffer.object?.call("isView", [object]).boolean ?? false
+  guard isArray || isView, let count = object.length.integer.flatMap({ Int(exactly: $0) }), count >= 0
+  else { throw .unexpectedValue(place) }
+  return (0..<count).map { object[$0] }
+}
+
 func makeObject(_ properties: KeyValuePairs<String, (any ConvertibleToJSValue)?>) -> JSObject {
   let object = JSObject()
   for (key, value) in properties {

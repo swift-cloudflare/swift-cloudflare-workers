@@ -77,6 +77,15 @@ public struct Env {
     EmailSender(object: try binding(name.rawValue, providing: "send"))
   }
 
+  /// The `binding` of `ai` in `wrangler.jsonc`.
+  public func ai(_ name: String) throws(WorkersError) -> AI {
+    AI(object: try binding(name, providing: "run"))
+  }
+
+  public func vectorIndex(_ name: VectorIndex.Name) throws(WorkersError) -> VectorIndex {
+    VectorIndex(object: try binding(name.rawValue, providing: "query"))
+  }
+
   public func pipeline(_ name: Pipeline.Name) throws(WorkersError) -> Pipeline {
     Pipeline(object: try binding(name.rawValue, providing: "send"))
   }
