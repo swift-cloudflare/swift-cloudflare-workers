@@ -18,12 +18,20 @@ let package = Package(
   name: "swift-cloudflare-workers",
   platforms: [.macOS(.v15)],
   products: [
-    .library(name: "CloudflareWorkers", targets: ["CloudflareWorkers"])
+    .library(name: "CloudflareWorkers", targets: ["CloudflareWorkers"]),
+    .library(name: "CloudflareWorkersStructuredQueries", targets: ["CloudflareWorkersStructuredQueries"]),
+  ],
+  traits: [
+    .trait(
+      name: "StructuredQueries",
+      description: "Runs the queries of swift-structured-queries on D1. It needs Foundation, so it does not build with Embedded Swift."
+    )
   ],
   dependencies: [
     // 0.65.0 cuts strings at the first NUL. A tagged version of this package needs the release after it.
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
+    .package(url: "https://github.com/pointfreeco/swift-structured-queries.git", from: "0.39.2"),
   ],
   targets: [
     .target(
@@ -32,6 +40,28 @@ let package = Package(
         .product(name: "HTTPTypes", package: "swift-http-types"),
         .product(name: "JavaScriptEventLoop", package: "JavaScriptKit"),
         .product(name: "JavaScriptKit", package: "JavaScriptKit"),
+      ],
+      swiftSettings: settings
+    ),
+    // Empty unless the trait is on.
+    .target(
+      name: "CloudflareWorkersStructuredQueries",
+      dependencies: [
+        .target(name: "CloudflareWorkers"),
+        .product(name: "JavaScriptKit", package: "JavaScriptKit"),
+        .product(
+          name: "StructuredQueriesCore", package: "swift-structured-queries", condition: .when(traits: ["StructuredQueries"])),
+      ],
+      swiftSettings: settings
+    ),
+    .testTarget(
+      name: "CloudflareWorkersStructuredQueriesTests",
+      dependencies: [
+        .target(name: "CloudflareWorkers"),
+        .target(name: "CloudflareWorkersStructuredQueries"),
+        .product(name: "JavaScriptEventLoopTestSupport", package: "JavaScriptKit"),
+        .product(name: "JavaScriptKit", package: "JavaScriptKit"),
+        .product(name: "StructuredQueries", package: "swift-structured-queries", condition: .when(traits: ["StructuredQueries"])),
       ],
       swiftSettings: settings
     ),
