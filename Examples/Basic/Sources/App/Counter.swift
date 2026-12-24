@@ -31,6 +31,15 @@ final class Counter: DurableObject {
         for try await part in source { count += part.count }
         try await writer.write("\(count)")
       })
+    case (.get, "/count/socket"):
+      let name = request.query("user") ?? ""
+      // The name goes into JSON.
+      guard name.utf8.allSatisfy({ (97...122).contains($0) }) else { return Response(status: .badRequest) }
+      let (client, server) = try WebSocket.pair()
+      try state.acceptWebSocket(server, tags: [name])
+      try server.putAttachment("{\"user\":\"\(name)\"}")
+      try state.setWebSocketAutoResponse(request: "ping", response: "pong")
+      return Response(webSocket: client)
     case (.post, "/count/later"):
       try await storage.setAlarm(atMilliseconds: 1)
       return Response(status: .accepted)
@@ -44,6 +53,19 @@ final class Counter: DurableObject {
     default:
       return Response("\(try count())")
     }
+  }
+
+  func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws {
+    guard case .text(let text) = message else { return try socket.send(message) }
+    if text == "close b" {
+      for other in try state.webSockets(tag: "b") { try other.close(code: 4003) }
+    }
+    if text.hasPrefix("@") {
+      for other in try state.webSockets(tag: String(text.dropFirst())) { try? other.send("hello") }
+      return
+    }
+    let line = "\(try socket.attachment() ?? "") \(try state.tags(of: socket).joined(separator: ",")) \(text) \(try add(1))"
+    for socket in try state.webSockets() { try? socket.send(line) }
   }
 
   func alarm(_ event: AlarmEvent) async throws {

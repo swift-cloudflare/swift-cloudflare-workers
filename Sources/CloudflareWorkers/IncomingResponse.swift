@@ -17,6 +17,10 @@ public struct IncomingResponse {
   public var status: HTTPResponse.Status { head.status }
   public var headers: HTTPFields { head.headerFields }
 
+  /// The connection, if the request asked for one with `Upgrade: websocket` and the server agreed. Call `WebSocket.accept`, or
+  /// pass it on with `Response(webSocket:)`.
+  public var webSocket: WebSocket? { object["webSocket"].object.map { WebSocket($0) } }
+
   /// The body in parts. `nil` if there is none. Use it instead of `body`.
   public var stream: ByteStream? { object["body"].object.map { ByteStream($0) } }
 

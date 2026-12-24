@@ -72,7 +72,7 @@ struct App: Worker {
       try await env.queue(.jobs).send(.text(request.text))
       return Response("queued", status: .accepted)
 
-    case (.post, "/count"), (.post, "/count/fail"), (.post, "/count/later"), (.get, "/count"):
+    case (.get, "/count/socket"), (.post, "/count"), (.post, "/count/fail"), (.post, "/count/later"), (.get, "/count"):
       let counter = try env.durableObjects(.counters).object(named: request.query("name") ?? "default")
       return try await counter.fetch(request)
 
@@ -148,6 +148,29 @@ struct App: Worker {
 
     case (_, "/stream/later"), (_, "/stream/broken"), (_, "/stream/endless"), (_, "/stream/left"), (_, "/stream/short"), (_, "/stream/file"):
       return try await answerWithStream(request, env: env, context: context)
+
+    case (.get, "/socket"):
+      return try Response.webSocket(for: request) { socket, messages in
+        for try await message in messages {
+          if message == .text("stop") { return }
+          if message == .text("fail") { throw NotAllowed() }
+          try socket.send(message)
+        }
+        let cache = try env.kv(.cache)
+        try context.waitUntil { try await cache.put("socket", "\(messages.close?.code ?? 0) \(messages.close?.reason ?? "")") }
+      }
+
+    case (.get, "/socket/client"):
+      let socket = try await Fetcher.global.webSocket(Request(url: request.query("url") ?? ""))
+      let messages = try socket.accept()
+      try socket.send("一")
+      try socket.send([0, 255])
+      var answers: [WebSocketMessage] = []
+      for try await message in messages {
+        answers.append(message)
+        if answers.count == 2 { try socket.send("stop") }
+      }
+      return Response("\(answers == [.text("一"), .bytes([0, 255])]) \(messages.close?.code ?? 0)")
 
     case (.get, "/fail"):
       throw NotAllowed()
