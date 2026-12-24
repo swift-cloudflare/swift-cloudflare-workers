@@ -6,6 +6,10 @@ import { unstable_dev } from "wrangler";
 let openGate;
 const gate = new Promise((resolve) => { openGate = resolve; });
 const upstream = createServer((request, response) => {
+  if (request.url === "/page") {
+    const page = '<title>A &amp; 健康</title><!--c--><h1>Hi</h1><script>x</script><b>bold</b><i>i</i><a id="x" href="/y&amp;z">link</a>';
+    return response.writeHead(200, { "Content-Type": "text/html", "Content-Length": Buffer.byteLength(page) }).end(page);
+  }
   if (request.url === "/gate") return gate.then(() => response.end(" second"));
   if (request.url === "/redirect") return response.writeHead(302, { Location: "/" }).end();
   setTimeout(() => {
@@ -60,6 +64,19 @@ try {
   const sized = { host: worker.address, port: worker.port, path: "/stream/file?key=sized", headers: { "Accept-Encoding": "identity" } };
   const head = await new Promise((resolve, reject) => get(sized, (response) => resolve(response.resume().headers)).on("error", reject));
   assert.equal(head["content-length"], "9");
+
+  const page = await worker.fetch(`/page?name=%3Cx%3E&url=${encodeURIComponent(origin + "/page")}`);
+  assert.equal(page.headers.get("content-type"), "text/html");
+  assert.equal(
+    await page.text(),
+    '<title>A &amp; 健康 &amp; more</title><!--c?--><h2>Hi &lt;&lt;x&gt;&gt;</h2>h2<p>from KV</p>bold<i>refused</i>' +
+      '<a href="/y&amp;z?a=&quot;1&quot;" title="id=x href=/y&amp;amp;z" data-name="<x>&amp;#58;">link</a><!--end-->',
+  );
+  // The connection can end before or after the first byte.
+  const brokenPage = await worker.fetch("/page/broken").then((response) => response.text()).catch(() => "");
+  assert.ok(!brokenPage.includes("after"), brokenPage);
+  assert.equal(await (await worker.fetch("/page/invalid")).text(), "refused");
+  assert.equal(await (await worker.fetch("/page/empty")).text(), "end");
 
   const { port } = tcp.address();
   const mask = (text) => Buffer.from(text).map((byte) => byte ^ 1).toString("latin1");

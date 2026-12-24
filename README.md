@@ -43,6 +43,7 @@ struct App: Worker {
 | `ByteStream` | `ReadableStream`: bodies that arrive or are sent in parts |
 | `Response.webSocket`, `Fetcher.webSocket`, `DurableObjectState.acceptWebSocket` | WebSockets: server, client, and with hibernation in Durable Objects |
 | `TCPSocket` | `connect()`: TCP connections with and without TLS |
+| `HTMLRewriter` | HTMLRewriter |
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
@@ -120,6 +121,18 @@ return Response(stream: try await socket.stream())
 `read` gives the bytes that have arrived, which can be a part of a message or several. Use `security: .tls` for an encrypted connection, or `.startTLS` and `startTLS()` to encrypt it later. Your `worker/index.js` must be the new one from the example.
 
 Never connect to a host that a user names, unless it is in a list of the hosts you allow. Before `startTLS()`, check that nothing follows the answer of the server in what you read. What was read before the encryption can come from an attacker.
+
+## HTML
+
+```swift
+let page = try await Fetcher.global.open(Request(url: "https://example.com/"))
+return try HTMLRewriter()
+  .onElement("a[href]") { try $0.setAttribute("rel", "nofollow") }
+  .onElement("h1") { try $0.append(.text(" for \(name)")) }
+  .transform(Response(status: page.status, headers: page.headers, stream: page.stream))
+```
+
+`.text` escapes what you insert, and `.html` does not. Do not insert a value from a request into a `script` or a `style`, not even with `.text`. The page is changed while it passes, so it need not fit into memory.
 
 ## Queues and cron
 
