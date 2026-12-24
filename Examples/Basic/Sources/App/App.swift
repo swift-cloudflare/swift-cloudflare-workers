@@ -205,6 +205,23 @@ struct App: Worker {
       }
       return Response(results.joined(separator: " "))
 
+    case (.get, "/page"):
+      return try await rewrite(request.query("url") ?? "", name: request.query("name") ?? "", cache: env.kv(.cache))
+
+    case (.get, "/page/empty"):
+      return try HTMLRewriter().onEnd { try $0.append("end") }.transform(Response("", contentType: "text/html"))
+
+    case (.get, "/page/broken"):
+      return try breakPage()
+
+    case (.get, "/page/invalid"):
+      do {
+        _ = try HTMLRewriter().onElement("a:hover") { _ in }
+        return Response("accepted")
+      } catch {
+        return Response("refused")
+      }
+
     case (.get, "/fail"):
       throw NotAllowed()
 
