@@ -75,6 +75,6 @@ public struct TailEvent {
 }
 
 func objects(in value: JSValue) -> [JSObject] {
-  guard let array = value.object else { return [] }
-  return (0..<Int(array.length.number ?? 0)).compactMap { array[$0].object }
+  guard let array = value.object, let count = array.length.integer.flatMap({ Int(exactly: $0) }), count > 0 else { return [] }
+  return (0..<count).compactMap { array[$0].object }
 }

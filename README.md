@@ -36,6 +36,7 @@ struct App: Worker {
 | `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
 | `Env.analytics`, `Env.pipeline`, `Env.hyperdrive`, `Env.dispatchNamespace` | Analytics Engine, Pipelines, Hyperdrive (connection details only), Workers for Platforms |
 | `Env.service("ASSETS")` | static assets |
+| `Env.ai`, `Env.vectorIndex` | Workers AI (without streaming), Vectorize |
 | `Fetcher.global.fetch` | `fetch()`, with a timeout, a limit on the response body, redirects and `cf` options |
 | `Fetcher.global.open` | `fetch()` that returns before the body is read |
 | `Request.cf` | the country, the network and more of the client |

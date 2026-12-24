@@ -107,3 +107,13 @@ extension EmailSender {
     public init(stringLiteral value: String) { rawValue = value }
   }
 }
+
+extension VectorIndex {
+  /// The `binding` of a Vectorize index in `wrangler.jsonc`. Add your own as static members to write `env.vectorIndex(.articles)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
