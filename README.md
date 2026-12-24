@@ -41,6 +41,7 @@ struct App: Worker {
 | `Fetcher.global.fetch` | `fetch()`, with a timeout, a limit on the response body, redirects and `cf` options |
 | `Fetcher.global.open` | `fetch()` that returns before the body is read |
 | `ByteStream` | `ReadableStream`: bodies that arrive or are sent in parts |
+| `Response.webSocket`, `Fetcher.webSocket`, `DurableObjectState.acceptWebSocket` | WebSockets: server, client, and with hibernation in Durable Objects |
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
@@ -70,6 +71,42 @@ Read a stream with `for try await part in stream`, collect it with `stream.bytes
 Streams need `compatibility_date` 2024-12-16 or later. With an earlier one, a slow client does not slow down the writer, and memory fills up.
 
 If the closure of `ByteStream` throws, the status is already sent. The client sees that the body broke off.
+
+## WebSockets
+
+```swift
+return try Response.webSocket(for: request) { socket, messages in
+  for try await message in messages { try socket.send(message) }
+}
+```
+
+The closure runs while the connection is open. After the client closes it, the runtime can drop new work, so put what must still happen into `context.waitUntil`. `Fetcher.global.webSocket(request)` connects to a server.
+
+To connect clients with each other, let a Durable Object accept them. It can sleep while the connections stay open:
+
+```swift
+func fetch(_ request: Request) async throws -> Response {
+  let (client, server) = try WebSocket.pair()
+  try state.acceptWebSocket(server, tags: ["chat"])
+  return Response(webSocket: client)
+}
+
+func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws {
+  for other in try state.webSockets(tag: "chat") { try? other.send(message) }
+}
+```
+
+`send` throws for a socket that is about to close, so `try?` keeps one client from stopping the message for the others.
+
+A page of any site can open a WebSocket to your Worker with the cookies of its visitor. If you use cookies, check where the request comes from:
+
+```swift
+guard request.headers[.origin] == "https://example.com" else { return Response("Forbidden", status: .forbidden) }
+```
+
+A client can send messages of up to 32 MiB faster than you read them. More than 32 MiB that wait close the connection. Change it with `accept(unreadLimit:)`.
+
+The properties of the object are gone after it slept. Keep what belongs to a connection with `socket.putAttachment(json)`, and the rest in the storage. Your `worker/index.js` must be the new one from the example.
 
 ## Queues and cron
 
@@ -275,7 +312,6 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Limits
 
-- There is no WebSocket.
 - Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` there, or count the bytes.
 - Durable Objects have no RPC methods. Call them with `fetch`.
 - R2 has no checksums, storage classes or customer keys (SSE-C).

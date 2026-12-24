@@ -56,6 +56,47 @@ try {
   const head = await new Promise((resolve, reject) => get(sized, (response) => resolve(response.resume().headers)).on("error", reject));
   assert.equal(head["content-length"], "9");
 
+  const connect = async (path) => {
+    const socket = new WebSocket(`ws://${worker.address}:${worker.port}${path}`);
+    socket.binaryType = "arraybuffer";
+    const received = [], waiting = [];
+    const push = (item) => (waiting.shift() ?? ((item) => received.push(item)))(item);
+    socket.addEventListener("message", ({ data }) => push(typeof data === "string" ? data : [...new Uint8Array(data)]));
+    socket.addEventListener("close", ({ code, reason }) => push({ code, reason }));
+    await new Promise((resolve, reject) => { socket.addEventListener("open", resolve); socket.addEventListener("error", reject); });
+    return { socket, next: async () => received.shift() ?? new Promise((resolve) => waiting.push(resolve)) };
+  };
+  const echo = await connect("/socket");
+  for (const message of ["値", "", new Uint8Array([0, 255])]) echo.socket.send(message);
+  assert.deepEqual([await echo.next(), await echo.next(), await echo.next()], ["値", "", [0, 255]]);
+  echo.socket.close(4001, "終わり");
+  assert.deepEqual(await echo.next(), { code: 4001, reason: "終わり" });
+  for (const [message, code] of [["stop", 1000], ["fail", 1011]]) {
+    const { socket, next } = await connect("/socket");
+    socket.send(message);
+    assert.equal((await next()).code, code);
+  }
+  assert.equal((await worker.fetch("/socket")).status, 426);
+  assert.equal((await worker.fetch("/count/socket?name=room&user=%22")).status, 400);
+  const self = encodeURIComponent(`http://${worker.address}:${worker.port}/socket`);
+  assert.equal(await (await worker.fetch(`/socket/client?url=${self}`)).text(), "true 1000");
+  assert.equal((await worker.fetch(`/socket/client?url=${encodeURIComponent(origin + "/")}`)).status, 500);
+
+  const a = await connect("/count/socket?name=room&user=a");
+  const b = await connect("/count/socket?name=room&user=b");
+  a.socket.send("ping");
+  assert.equal(await a.next(), "pong");
+  a.socket.send("hi");
+  assert.deepEqual([await a.next(), await b.next()], Array(2).fill('{"user":"a"} a hi 1'));
+  a.socket.send("@b");
+  assert.equal(await b.next(), "hello");
+  a.socket.send(new Uint8Array([7]));
+  assert.deepEqual(await a.next(), [7]);
+  a.socket.close(4002, "bye");
+  assert.deepEqual(await a.next(), { code: 4002, reason: "bye" });
+  b.socket.send("close b");
+  assert.equal((await b.next()).code, 4003);
+
   const cookies = await proxy("/cookies");
   assert.deepEqual(cookies.headers.getSetCookie(), ["a=1", "b=2"]);
   assert.equal((await proxy("/redirect")).status, 302);
@@ -90,6 +131,7 @@ try {
     assert.fail(`${key} was never written`);
   };
   assert.equal(await eventually("stream-left"), "yes");
+  assert.equal(await eventually("socket"), "4001 終わり");
   for (const job of ["steady", "flaky"]) {
     assert.equal((await worker.fetch("/jobs", { method: "POST", body: job })).status, 202);
   }

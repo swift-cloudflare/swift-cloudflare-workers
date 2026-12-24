@@ -45,6 +45,18 @@ function durableObject(name) {
     async alarm(info) {
       await (await this.#start()).alarm(info);
     }
+
+    async webSocketMessage(socket, message) {
+      await (await this.#start()).webSocketMessage(socket, message);
+    }
+
+    async webSocketClose(socket, code, reason, wasClean) {
+      await (await this.#start()).webSocketClose(socket, code, reason, wasClean);
+    }
+
+    async webSocketError(socket, error) {
+      await (await this.#start()).webSocketError(socket, error);
+    }
   };
 }
 

@@ -23,6 +23,16 @@ public protocol DurableObject: AnyObject {
   /// Whether `fetch` gets the body of this request as `Request.stream` instead of `Request.body`. The default is `false`.
   func streamsBody(of request: HTTPRequest) -> Bool
 
+  /// Handles a message to a socket from `DurableObjectState.acceptWebSocket`.
+  nonisolated(nonsending) func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws
+
+  /// Runs when the other side closed a socket, or when the connection broke. The default closes this side too, with the same
+  /// code. If you write your own, call `socket.close(replyingTo: close)` in it.
+  nonisolated(nonsending) func webSocketClose(_ socket: WebSocket, _ close: WebSocketClose) async throws
+
+  /// Runs when a socket failed with an error. The default logs it.
+  nonisolated(nonsending) func webSocketError(_ socket: WebSocket, _ error: WorkersError) async throws
+
   /// Runs at the time given to `DurableObjectStorage.setAlarm`. Throwing runs it again later, a limited number of times.
   nonisolated(nonsending) func alarm() async throws
 
@@ -34,6 +44,18 @@ extension DurableObject {
   public nonisolated(nonsending) func prepare() async throws {}
 
   public func streamsBody(of request: HTTPRequest) -> Bool { false }
+
+  public nonisolated(nonsending) func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws {
+    throw WorkersError.unhandledEvent("webSocketMessage")
+  }
+
+  public nonisolated(nonsending) func webSocketClose(_ socket: WebSocket, _ close: WebSocketClose) async throws {
+    try socket.close(replyingTo: close)
+  }
+
+  public nonisolated(nonsending) func webSocketError(_ socket: WebSocket, _ error: WorkersError) async throws {
+    Console.error("Error of a WebSocket: \(describe(error))")
+  }
 
   public nonisolated(nonsending) func alarm(_ event: AlarmEvent) async throws {
     try await alarm()
@@ -134,6 +156,16 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
         throw report(error, event: "\(name).fetch")
       }
     })
+  handlers["webSocketMessage"] = webSocketHandler("\(name).webSocketMessage") { socket, arguments in
+    try await instance.webSocketMessage(socket, WebSocketMessage(arguments[1]))
+  }
+  handlers["webSocketClose"] = webSocketHandler("\(name).webSocketClose") { socket, arguments in
+    guard arguments.count >= 4 else { throw WorkersError.unexpectedValue("webSocketClose") }
+    try await instance.webSocketClose(socket, WebSocketClose(code: arguments[1], reason: arguments[2], wasClean: arguments[3]))
+  }
+  handlers["webSocketError"] = webSocketHandler("\(name).webSocketError") { socket, arguments in
+    try await instance.webSocketError(socket, WorkersError(arguments[1]))
+  }
   handlers["alarm"] = .object(
     Callback.async { arguments throws(JSException) -> JSValue in
       do {
@@ -144,6 +176,19 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
       return .undefined
     })
   return handlers
+}
+
+private func webSocketHandler(_ name: String, _ handle: @escaping (WebSocket, [JSValue]) async throws -> Void) -> JSValue {
+  .object(
+    Callback.async { arguments throws(JSException) -> JSValue in
+      do {
+        guard arguments.count >= 2, let socket = arguments[0].object else { throw WorkersError.unexpectedValue(name) }
+        try await handle(WebSocket(socket), arguments)
+      } catch {
+        throw report(error, event: name)
+      }
+      return .undefined
+    })
 }
 
 /// The Durable Objects of one class.

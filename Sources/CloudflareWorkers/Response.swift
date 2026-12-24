@@ -8,6 +8,8 @@ public struct Response: Sendable {
   public var body: [UInt8]
   /// The body in parts, which is sent instead of `body`.
   public var stream: ByteStream?
+  /// Goes to the client with status 101. See `webSocket(for:headers:_:)`.
+  public var webSocket: WebSocket?
 
   public init(status: HTTPResponse.Status = .ok, headers: HTTPFields = [:], body: [UInt8] = []) {
     head = HTTPResponse(status: status, headerFields: headers)
@@ -44,6 +46,7 @@ public struct Response: Sendable {
   init(_ response: IncomingResponse, maximumBodySize: Int?) async throws(WorkersError) {
     self.init(
       status: response.status, headers: response.headers, body: try await response.body(maximumSize: maximumBodySize))
+    webSocket = response.webSocket
   }
 
   /// The response to send. An invalid one becomes a status 500.
@@ -53,6 +56,11 @@ public struct Response: Sendable {
     } catch {
       Console.error("Invalid response: \(describe(error))")
       cancelStream()
+      // The other end learns of it only if this one was accepted.
+      if let webSocket {
+        _ = try? webSocket.object.call("accept")
+        try? webSocket.close(code: 1011)
+      }
       return JSObject.global.Response.function!.new(JSValue.null, makeObject(["status": 500]))
     }
   }
@@ -68,7 +76,7 @@ public struct Response: Sendable {
     let content: JSValue =
       if !allowsBody { .null } else if let stream { .object(stream.object) } else if !body.isEmpty { JSUint8Array(body).jsValue } else { .null }
     if !allowsBody { cancelStream() }
-    let options = makeObject(["status": status.code, "headers": headers.jsArray()])
+    let options = makeObject(["status": status.code, "headers": headers.jsArray(), "webSocket": webSocket?.object])
     do {
       return try JSObject.global.Response.function!.throws.new(content, options)
     } catch {
