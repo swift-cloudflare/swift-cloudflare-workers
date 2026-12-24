@@ -73,6 +73,10 @@ public struct Env {
     AnalyticsDataset(object: try binding(name.rawValue, providing: "writeDataPoint"))
   }
 
+  public func email(_ name: EmailSender.Name) throws(WorkersError) -> EmailSender {
+    EmailSender(object: try binding(name.rawValue, providing: "send"))
+  }
+
   public func pipeline(_ name: Pipeline.Name) throws(WorkersError) -> Pipeline {
     Pipeline(object: try binding(name.rawValue, providing: "send"))
   }

@@ -29,6 +29,8 @@ struct App: Worker {
 | `Env.string`, `Env.variables`, `Env.kv`, `Env.d1`, `Env.r2`, `Env.service` | variables and secrets, KV, D1, R2, service bindings |
 | `Worker.queue`, `Env.queue` | Queues: receiving and sending |
 | `Worker.scheduled` | cron triggers |
+| `Worker.email`, `Env.email` | Email Routing: receiving, forwarding, answering and sending |
+| `Worker.tail` | Tail Workers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
 | `Env.rateLimiter` | rate limits |
 | `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
@@ -45,7 +47,7 @@ struct App: Worker {
 
 ## Queues and cron
 
-Add `queue` or `scheduled` to your Worker. Both are optional. If your `worker/index.js` comes from 0.2.0 or earlier, copy the new one from the example, because the old one forwards only `fetch`.
+Add `queue` or `scheduled` to your Worker. Both are optional. If your `worker/index.js` comes from 0.8.0 or earlier, copy the new one from the example, because the old one does not forward every event.
 
 ```swift
 func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async throws {
@@ -169,6 +171,14 @@ let bytes = try await object.body(maximumSize: 10_000_000)
 
 `get` returns before the body is read, so you can check `object.metadata.size` first. Then call `body` or `cancel`. Bodies are held in memory, and a Worker has 128 MB of it.
 
+To store an object that does not fit into memory, upload it in parts, over several requests if you like:
+
+```swift
+let upload = try await bucket.createMultipartUpload("video.mp4")
+let part = try await upload.uploadPart(1, bytes)  // all of the same size of at least 5 MiB, except the last
+try await upload.complete([part])
+```
+
 `get` and `put` take a condition, such as `onlyIf: .etagMatches(etag)`. `get` then tells an object that does not meet it apart from a missing one, and `put` returns `nil` and stores nothing. `.etagDoesNotMatch("*")` stores an object only where there is none.
 
 The range and the condition can also be headers of a request. To serve files to a browser, start from `serve` in the [example](Examples/Basic/Sources/App/Files.swift), which answers with the statuses 206, 304 and 416.
@@ -203,6 +213,10 @@ Those values are stored as JavaScript values, so a class written in JavaScript a
 
 Each method of `env` that returns a binding takes its own type of name, so the name of a queue does not compile where a KV namespace is expected. A string literal works too: `env.queue("JOBS")`. Wrap a name you compute: `env.queue(Queue.Name(name))`.
 
+## Cryptography
+
+[swift-webcrypto](https://github.com/swift-cloudflare/swift-webcrypto) calls the Web Crypto API of the runtime: random bytes, SHA-2, HMAC, AES-GCM and ECDSA. It works with Embedded Swift and adds little to the size.
+
 ## Configuration
 
 `env.variables` is a dictionary of every text variable and secret, so it works with [swift-configuration](https://github.com/apple/swift-configuration):
@@ -216,9 +230,8 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 - Bodies are read into memory, except the response of `Fetcher.open`, which arrives before its body. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off.
 - Durable Objects have no RPC methods. Call them with `fetch`.
-- R2 has no multipart uploads, checksums, storage classes or customer keys (SSE-C).
+- R2 has no checksums, storage classes or customer keys (SSE-C).
 - `Response` cannot send a body that is already compressed. The runtime compresses it again.
-- Email handlers are not wrapped yet.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 

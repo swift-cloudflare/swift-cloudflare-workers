@@ -12,6 +12,14 @@ extension HTTPFields {
     }
   }
 
+  func jsHeaders() throws(WorkersError) -> JSObject {
+    do {
+      return try JSObject.global.Headers.function!.throws.new(jsArray())
+    } catch {
+      throw WorkersError((error as? JSException)?.thrownValue ?? .undefined)
+    }
+  }
+
   func jsArray() -> JSObject {
     let array = JSObject.global.Array.function!.new()
     for (index, field) in enumerated() {

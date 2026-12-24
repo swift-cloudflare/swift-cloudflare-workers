@@ -51,6 +51,18 @@ func checkR2(_ bucket: R2Bucket) async throws -> String {
   let folders = try await bucket.list(prefix: "list/", delimiter: "/", includesMetadata: true)
   lines.append("folders \(joined(folders.objects)) \(folders.prefixes.joined(separator: ",")) \(folders.objects[0].customMetadata["k"] ?? "")")
 
+  // Real R2 refuses parts under 5 MiB, except the last one.
+  let upload = try await bucket.createMultipartUpload("parts", httpMetadata: R2HTTPMetadata(contentType: "text/plain"))
+  let size = 5 * 1024 * 1024
+  let last = try await upload.uploadPart(2, Array("end".utf8))
+  let resumed = try bucket.resumeMultipartUpload("parts", id: upload.id)
+  let whole = try await resumed.complete([resumed.uploadPart(1, [UInt8](repeating: 97, count: size)), last])
+  let tail = try await bucket.get("parts", range: .suffix(4))?.body() ?? []
+  lines.append("parts \(whole.size == Int64(size + 3)) \(String(decoding: tail, as: UTF8.self))")
+  let dropped = try await bucket.createMultipartUpload("dropped")
+  try await dropped.abort()
+  lines.append("dropped \(try await bucket.head("dropped") == nil)")
+
   try await bucket.delete("list/a")
   try await bucket.delete(["list/b", "list/c/1", "none"])
   try await bucket.delete([])

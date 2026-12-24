@@ -165,6 +165,8 @@ try {
       "empty true",
       "list list/a,list/b,list/c/1 list/c/2 true true",
       "folders list/a,list/b list/c/ list/a",
+      "parts true aend",
+      "dropped true",
       "deleted list/c/2",
     ].join("\n"),
   );
@@ -180,6 +182,17 @@ try {
     const response = await file(headers);
     assert.deepEqual([response.status, await response.text()], [200, "0123456789"]);
   }
+
+  const email = (subject) =>
+    worker.fetch("/cdn-cgi/handler/email?from=a%40example.com&to=b%40example.com", {
+      method: "POST",
+      body: `From: a@example.com\r\nTo: b@example.com\r\nMessage-ID: <1@example.com>\r\nSubject: ${subject}\r\n\r\n本文`,
+    });
+  assert.equal((await email("hello")).status, 200);
+  assert.equal(await eventually("email"), "a@example.com b@example.com hello true true");
+  assert.equal((await email("spam")).status, 200);
+  assert.equal(await eventually("email"), "a@example.com b@example.com hello true true");
+  assert.equal(await (await worker.fetch("/mail", { method: "POST", body: "本文" })).text(), "sent");
 
   const cron = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*%2F5+*+*+*+*");
   assert.equal(cron.status, 200);

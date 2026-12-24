@@ -36,6 +36,22 @@ public protocol Worker: Sendable {
     context: ExecutionContext
   ) async throws
 
+  /// Handles an email that Email Routing sends to this Worker. An email that you neither forward nor reject goes nowhere.
+  ///
+  /// If this throws, the server of the sender can deliver the email again later. Reject what fails every time.
+  nonisolated(nonsending) func email(
+    _ email: IncomingEmail,
+    env: Env,
+    context: ExecutionContext
+  ) async throws
+
+  /// Handles the logs of the Workers that have this one in `tail_consumers`.
+  nonisolated(nonsending) func tail(
+    _ events: [TailEvent],
+    env: Env,
+    context: ExecutionContext
+  ) async throws
+
   /// Handles a cron trigger. Throwing marks the run as failed.
   nonisolated(nonsending) func scheduled(
     _ event: ScheduledEvent,
@@ -64,6 +80,22 @@ extension Worker {
     context: ExecutionContext
   ) async throws {
     throw WorkersError.unhandledEvent("queue")
+  }
+
+  public nonisolated(nonsending) func email(
+    _ email: IncomingEmail,
+    env: Env,
+    context: ExecutionContext
+  ) async throws {
+    throw WorkersError.unhandledEvent("email")
+  }
+
+  public nonisolated(nonsending) func tail(
+    _ events: [TailEvent],
+    env: Env,
+    context: ExecutionContext
+  ) async throws {
+    throw WorkersError.unhandledEvent("tail")
   }
 
   public nonisolated(nonsending) func scheduled(
@@ -113,6 +145,28 @@ extension Worker {
           try await worker.queue(MessageBatch(batch), env: env, context: context)
         } catch {
           throw report(error, event: "queue")
+        }
+        return .undefined
+      })
+    handlers["email"] = .object(
+      JSClosure.async { arguments throws(JSException) -> JSValue in
+        do {
+          let (email, env, context) = try unpack(arguments, event: "email")
+          try await worker.email(IncomingEmail(email), env: env, context: context)
+        } catch {
+          throw report(error, event: "email")
+        }
+        return .undefined
+      })
+    handlers["tail"] = .object(
+      JSClosure.async { arguments throws(JSException) -> JSValue in
+        do {
+          let (list, env, context) = try unpack(arguments, event: "tail")
+          var events: [TailEvent] = []
+          for event in objects(in: .object(list)) { events.append(try TailEvent(event)) }
+          try await worker.tail(events, env: env, context: context)
+        } catch {
+          throw report(error, event: "tail")
         }
         return .undefined
       })
