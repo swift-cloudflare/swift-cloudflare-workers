@@ -86,6 +86,10 @@ public struct Env {
     VectorIndex(object: try binding(name.rawValue, providing: "query"))
   }
 
+  public func workflow(_ name: WorkflowBinding.Name) throws(WorkersError) -> WorkflowBinding {
+    WorkflowBinding(object: try binding(name.rawValue, providing: "create"))
+  }
+
   public func pipeline(_ name: Pipeline.Name) throws(WorkersError) -> Pipeline {
     Pipeline(object: try binding(name.rawValue, providing: "send"))
   }

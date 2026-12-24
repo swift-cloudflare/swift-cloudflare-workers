@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkflowEntrypoint } from "cloudflare:workers";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./generated/instantiate.js";
 import module from "./generated/App.wasm";
@@ -48,7 +48,17 @@ function durableObject(name) {
   };
 }
 
+function workflow(name) {
+  return class extends WorkflowEntrypoint {
+    async run(event, step) {
+      await boot();
+      return globalThis.__swiftWorker.workflow(name, event, step, this.env);
+    }
+  };
+}
+
 export const Counter = durableObject("Counter");
+export const Signup = workflow("Signup");
 
 export default {
   fetch: (request, env, context) => handle("fetch", request, env, context),

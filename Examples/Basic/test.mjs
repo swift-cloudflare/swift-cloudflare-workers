@@ -119,6 +119,23 @@ try {
     '{"size":3,"names":["一"]} true user app true 200 hello from an asset 404',
   );
 
+  const signup = async (id, end) => {
+    let status;
+    for (let i = 0; i < 60 && !status?.startsWith(end); i++) {
+      status = await (await worker.fetch(`/signup?id=${id}`)).text();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return status;
+  };
+  assert.equal(await (await worker.fetch("/signup?id=one", { method: "POST", body: "a" })).text(), "one");
+  assert.equal((await worker.fetch("/signup/pause?id=one", { method: "POST" })).status, 200);
+  assert.equal(await signup("one", "paused"), "paused - -");
+  assert.equal((await worker.fetch("/signup/resume?id=one", { method: "POST" })).status, 200);
+  assert.equal((await worker.fetch("/signup/confirm?id=one", { method: "POST" })).status, 200);
+  assert.equal(await signup("one", "complete"), 'complete ["hello a",{"ok":true}] -');
+  assert.equal((await worker.fetch("/signup?id=two", { method: "POST", body: "refuse" })).status, 202);
+  assert.match(await signup("two", "errored"), /^errored - .*refused/);
+
   const statuses = [];
   for (let i = 0; i < 5; i++) statuses.push((await worker.fetch("/limited?key=x")).status);
   assert.ok(statuses.includes(200) && statuses.includes(429), String(statuses));

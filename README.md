@@ -32,6 +32,7 @@ struct App: Worker {
 | `Worker.email`, `Env.email` | Email Routing: receiving, forwarding, answering and sending |
 | `Worker.tail` | Tail Workers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
+| `Workflow`, `Env.workflow` | Workflows: defining, starting and controlling |
 | `Env.rateLimiter` | rate limits |
 | `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
 | `Env.analytics`, `Env.pipeline`, `Env.hyperdrive`, `Env.dispatchNamespace` | Analytics Engine, Pipelines, Hyperdrive (connection details only), Workers for Platforms |
@@ -209,6 +210,27 @@ List the class in your Worker with `static var durableObjects: [String: any Dura
 `run` takes the same statements as D1 and binds what you interpolate. It does not suspend, so no other request can come in between. `storage.json` and `putJSON` store single values without a table. `prepare` runs before the first request, and is the place to create tables.
 
 Those values are stored as JavaScript values, so a class written in JavaScript and one written in Swift can read the same storage.
+
+## Workflows
+
+```swift
+struct Signup: Workflow {
+  let env: Env
+
+  init(env: Env) { self.env = env }
+
+  func run(_ event: WorkflowEvent, step: WorkflowStep) async throws -> String? {
+    try await step.run("welcome") { try await sendWelcome(event.payload) }
+    try await step.sleep("wait", for: .seconds(86_400))
+    let answer = try await step.waitForEvent("confirm", type: "confirmed")
+    return answer
+  }
+}
+```
+
+List the type in your Worker with `static var workflows: [String: any Workflow.Type] { ["Signup": Signup.self] }`, export it from `worker/index.js` as the [example](Examples/Basic/worker/index.js) does, and add it to `wrangler.jsonc`. Start it with `env.workflow(.signup).create(payload: json)`.
+
+The runtime can stop the Worker during a wait. `run` then starts from the beginning, and the steps that are done return their old result. Work outside of steps runs again each time.
 
 ## Names of bindings
 

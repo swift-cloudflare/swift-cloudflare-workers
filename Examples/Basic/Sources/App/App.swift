@@ -5,6 +5,7 @@ struct NotAllowed: Error {}
 @main
 struct App: Worker {
   static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }
+  static var workflows: [String: any Workflow.Type] { ["Signup": Signup.self] }
 
   func maximumBodySize(for request: HTTPRequest) -> Int? { 200_000 }
 
@@ -113,6 +114,26 @@ struct App: Worker {
       message.attachments = [.init(filename: "a.txt", contentType: "text/plain", content: request.body)]
       try await env.email("MAIL").send(message, to: ["user@example.com"])
       return Response("sent")
+
+    case (.post, "/signup"):
+      let instance = try await env.workflow("SIGNUP").create(id: request.query("id"), payload: "\"\(request.text)\"")
+      return Response(instance.id, status: .accepted)
+
+    case (.post, "/signup/confirm"):
+      try await env.workflow("SIGNUP").instance(request.query("id") ?? "").send(type: "confirmed", payload: #"{"ok":true}"#)
+      return Response("sent")
+
+    case (.post, "/signup/pause"):
+      try await env.workflow("SIGNUP").instance(request.query("id") ?? "").pause()
+      return Response("paused")
+
+    case (.post, "/signup/resume"):
+      try await env.workflow("SIGNUP").instance(request.query("id") ?? "").resume()
+      return Response("resumed")
+
+    case (.get, "/signup"):
+      let status = try await env.workflow("SIGNUP").instance(request.query("id") ?? "").status()
+      return Response("\(status.name) \(status.output ?? "-") \(status.error ?? "-")")
 
     case (.get, "/fail"):
       throw NotAllowed()
