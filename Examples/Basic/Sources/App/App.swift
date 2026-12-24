@@ -56,6 +56,12 @@ struct App: Worker {
     case (.get, "/d1"):
       return Response(try await checkD1(env.d1(.main)))
 
+    case (.get, "/r2"):
+      return Response(try await checkR2(env.r2(.files)))
+
+    case (.get, "/file"):
+      return try await serve("range", from: env.r2(.files), to: request)
+
     case (.get, "/fail"):
       throw NotAllowed()
 
@@ -88,6 +94,10 @@ extension KVNamespace.Name {
 
 extension D1Database.Name {
   static let main: Self = "DB"
+}
+
+extension R2Bucket.Name {
+  static let files: Self = "FILES"
 }
 
 extension DurableObjectNamespace.Name {

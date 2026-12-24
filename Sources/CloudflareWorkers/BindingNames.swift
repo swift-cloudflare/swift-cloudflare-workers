@@ -57,3 +57,13 @@ extension D1Database {
     public init(stringLiteral value: String) { rawValue = value }
   }
 }
+
+extension R2Bucket {
+  /// The `binding` of an R2 bucket in `wrangler.jsonc`. Add your own as static members to write `env.r2(.uploads)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}
