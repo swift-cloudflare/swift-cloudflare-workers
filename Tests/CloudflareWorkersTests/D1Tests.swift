@@ -9,9 +9,13 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
   let database = """
     (() => {
       const answer = () => ({ success: true, results: \(results), meta: { changes: \(changes) } });
-      const statement = (sql, values) => ({ sql, values, bind: (...values) => statement(sql, values), async all() { log.push(this); return answer(); } });
+      const statement = (sql, values) => ({ sql, values, async raw() { return \(results); }, bind: (...values) => statement(sql, values), async all() { log.push(this); return answer(); } });
       const log = [];
-      return { log, prepare: (sql) => statement(sql, null), async batch(all) { log.push(...all); return all.map(answer); } };
+      const database = (start, bookmark) => ({
+        log, start, prepare: (sql) => statement(sql, null), async batch(all) { log.push(...all); return all.map(answer); },
+        ...(start ? { getBookmark: () => log.length ? "b" + log.length : start.startsWith("first-") ? null : start } : { withSession: (start) => database(start) }),
+      });
+      return database();
     })()
     """
   return try Env(object: evaluate("{ DB: \(database) }")).d1("DB")
@@ -20,7 +24,7 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
 @Suite struct D1 {
   @Test func bindsEachTypeAsItsJavaScriptValue() async throws {
     let database = try makeD1()
-    try await database.run(D1Statement(rawSQL: "SQL", ["a\0b", 7, nil, .real(0.5), .blob([1, 2])]))
+    try await database.run(SQLStatement(rawSQL: "SQL", ["a\0b", 7, nil, .real(0.5), .blob([1, 2])]))
     let statement = database.object["log"].object![0].object!
     #expect(statement["sql"].string == "SQL")
     let values = statement["values"].object!
@@ -31,11 +35,11 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
     #expect(values[4].object?.length.number == 2)
   }
 
-  @Test(arguments: [.integer(9_007_199_254_740_992), .integer(.min), .real(.nan), .real(.infinity)] as [D1Value])
-  func refusesANumberThatWouldChange(value: D1Value) async throws {
+  @Test(arguments: [.integer(9_007_199_254_740_992), .integer(.min), .real(.nan), .real(.infinity)] as [SQLValue])
+  func refusesANumberThatWouldChange(value: SQLValue) async throws {
     let database = try makeD1()
     await #expect(throws: WorkersError.unsupportedNumber) { try await database.run("SELECT \(value)") }
-    await #expect(throws: WorkersError.unsupportedNumber) { try await database.batch(["SQL", D1Statement(rawSQL: "SQL", [value])]) }
+    await #expect(throws: WorkersError.unsupportedNumber) { try await database.batch(["SQL", SQLStatement(rawSQL: "SQL", [value])]) }
     #expect(database.object["log"].object!.length.number == 0)
   }
 
@@ -43,20 +47,20 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
   @Test func bindsWhatIsInterpolated() {
     let name = "'; DROP TABLE users; --"
     let age: Int? = nil
-    let statement: D1Statement = "SELECT * FROM users WHERE name = \(name) AND age IS \(age) AND active = \(true) AND note = \("a\(name)")"
+    let statement: SQLStatement = "SELECT * FROM users WHERE name = \(name) AND age IS \(age) AND active = \(true) AND note = \("a\(name)")"
     #expect(statement.sql == "SELECT * FROM users WHERE name = ? AND age IS ? AND active = ? AND note = ?")
     #expect(statement.bindings == [.text(name), nil, 1, .text("a" + name)])
   }
 
   @Test func bindsEachTypeThatIsInterpolated() {
-    let statement: D1Statement = "\("a") \(7) \(Int64(8)) \(0.5) \(false) \([UInt8]([1, 2])) \(D1Value.null)"
-    #expect(statement == D1Statement(rawSQL: "? ? ? ? ? ? ?", ["a", 7, 8, .real(0.5), 0, .blob([1, 2]), nil]))
+    let statement: SQLStatement = "\("a") \(7) \(Int64(8)) \(0.5) \(false) \([UInt8]([1, 2])) \(SQLValue.null)"
+    #expect(statement == SQLStatement(rawSQL: "? ? ? ? ? ? ?", ["a", 7, 8, .real(0.5), 0, .blob([1, 2]), nil]))
   }
 
   @Test func joinsStatementsWithTheirBindings() {
-    let filter: D1Statement = "score > \(1.5)"
-    let statement: D1Statement = "SELECT \(7) FROM t WHERE \(filter) LIMIT \(3)"
-    #expect(statement == D1Statement(rawSQL: "SELECT ? FROM t WHERE score > ? LIMIT ?", [7, .real(1.5), 3]))
+    let filter: SQLStatement = "score > \(1.5)"
+    let statement: SQLStatement = "SELECT \(7) FROM t WHERE \(filter) LIMIT \(3)"
+    #expect(statement == SQLStatement(rawSQL: "SELECT ? FROM t WHERE score > ? LIMIT ?", [7, .real(1.5), 3]))
   }
 
   @Test func sendsWhatIsInterpolatedAsBindings() async throws {
@@ -91,6 +95,41 @@ func makeD1(results: String = "[]", changes: String = "0") throws -> D1Database 
     #expect(results.map(\.changes) == [1, 1])
     #expect(database.object["log"].object![1].object!["sql"].string == "B")
     #expect(try await database.batch([]).isEmpty)
+  }
+
+  @Test func readsHowTheQueryRan() async throws {
+    let meta = "{ changes: 0, last_row_id: 2 ** 40, rows_read: 3, rows_written: 4, duration: 0.5, size_after: 2 ** 33, served_by_region: 'WEUR', served_by_primary: false }"
+    let result = try D1Result(evaluate("{ results: [], meta: \(meta) }").jsValue)
+    var expected = D1Metadata()
+    expected.lastRowID = 1 << 40
+    expected.rowsRead = 3
+    expected.rowsWritten = 4
+    expected.durationMilliseconds = 0.5
+    expected.databaseSize = 1 << 33
+    expected.region = "WEUR"
+    expected.isPrimary = false
+    #expect(result.metadata == expected)
+    #expect(try D1Result(evaluate("{ results: [], meta: { changes: 0, last_row_id: 2 ** 53 } }").jsValue).metadata.lastRowID == nil)
+    #expect(try D1Result(evaluate("{ results: [], meta: { changes: 0 } }").jsValue).metadata == D1Metadata())
+  }
+
+  @Test func runsTheQueriesOfASession() async throws {
+    let database = try makeD1()
+    #expect(database.bookmark == nil)
+    for (start, sent) in [(D1SessionStart.anywhere, "first-unconstrained"), (.primary, "first-primary"), (.bookmark("x"), "x")] {
+      #expect(try database.session(from: start).object["start"].string == sent)
+    }
+    #expect(try database.session(from: .bookmark("x")).bookmark == "x")
+    let session = try database.session()
+    #expect(throws: WorkersError.self) { _ = try session.session() }
+    #expect(session.bookmark == nil)
+    try await session.run("SELECT 1")
+    #expect(session.bookmark == "b1")
+  }
+
+  @Test func readsRowsInTheOrderOfTheColumns() async throws {
+    #expect(try await makeD1(results: "[[1, 'a', null], [1.5, [0], '']]").rows("SELECT 1") == [[1, "a", nil], [.real(1.5), .blob([0]), ""]])
+    await #expect(throws: WorkersError.unexpectedValue("raw")) { _ = try await makeD1(results: "null").rows("SELECT 1") }
   }
 
   @Test func refusesAResultWithoutTheNumberOfChanges() async throws {

@@ -45,7 +45,17 @@ func checkD1(_ database: D1Database) async throws -> String {
   let found = try await database.run("SELECT note FROM accounts WHERE id = \(hostile)").rows
   lines.append("bound \(found.count) \(try found[0].text("note") ?? "")")
   // `?1` binds one value in two places, which interpolation cannot write.
-  let raw = D1Statement(rawSQL: "SELECT count(*) AS n FROM accounts WHERE id = ?1 OR note = ?1", [.text(hostile)])
+  let raw = SQLStatement(rawSQL: "SELECT count(*) AS n FROM accounts WHERE id = ?1 OR note = ?1", [.text(hostile)])
   lines.append("raw \(try await database.run(raw).rows[0].integer("n") ?? 0)")
+  // `run` would leave one of the two columns named `id`.
+  let pairs = try await database.rows("SELECT a.id, b.id FROM accounts a JOIN accounts b ON a.balance = b.balance WHERE a.id < b.id ORDER BY 1, 2 LIMIT 1")
+  lines.append("rows \(pairs.count) \(pairs[0].count) \(pairs[0][0] != pairs[0][1])")
+  let metadata = try await database.run("INSERT INTO accounts (id, balance) VALUES ('metadata', 0)").metadata
+  lines.append("metadata \((metadata.lastRowID ?? 0) > 0) \((metadata.rowsWritten ?? 0) > 0) \((metadata.databaseSize ?? 0) > 0)")
+
+  let session = try database.session(from: .primary)
+  try await session.run("UPDATE accounts SET balance = 5 WHERE id = 'metadata'")
+  let next = try database.session(from: session.bookmark.map { .bookmark($0) } ?? .primary)
+  lines.append("session \(session.bookmark != nil) \(try await next.run("SELECT balance FROM accounts WHERE id = 'metadata'").rows[0].integer("balance") ?? 0)")
   return lines.joined(separator: "\n")
 }

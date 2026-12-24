@@ -111,6 +111,9 @@ try {
       "rolled back true",
       "bound 1 '); DROP TABLE accounts; --",
       "raw 1",
+      "rows 1 2 true",
+      "metadata true true true",
+      "session true 5",
     ].join("\n"),
   );
 

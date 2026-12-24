@@ -96,9 +96,13 @@ let results = try await database.batch([
 let moved = results[1].changes == 1
 ```
 
-A value you interpolate is bound to a `?` and never becomes part of the SQL, so a value from a request cannot change the statement. You can interpolate `String`, `Int`, `Int64`, `Double`, `Bool`, `[UInt8]`, `D1Value`, their optionals, and another `D1Statement`. A `String` variable does not compile where a statement is expected.
+A value you interpolate is bound to a `?` and never becomes part of the SQL, so a value from a request cannot change the statement. You can interpolate `String`, `Int`, `Int64`, `Double`, `Bool`, `[UInt8]`, `SQLValue`, their optionals, and another `SQLStatement`. A `String` variable does not compile where a statement is expected.
 
-`D1Statement(rawSQL:_:)` takes SQL as it is, with the values for its `?1` parameters. Use it for a query builder or a table name you compute. Nothing protects that text, so check a name against a list of the names you allow.
+`SQLStatement(rawSQL:_:)` takes SQL as it is, with the values for its `?1` parameters. Use it for a query builder or a table name you compute. Nothing protects that text, so check a name against a list of the names you allow.
+
+`rows` returns the values in the order of the columns, for a join whose columns have the same name. `result.metadata` tells how many rows a query read, which row it inserted and where it ran.
+
+With [read replication](https://developers.cloudflare.com/d1/best-practices/read-replication/), run the queries of a request in `database.session()`. They can then use a replica near the user and still see their own writes. Send `session.bookmark` to the client, and start the next request with `database.session(from: .bookmark(bookmark))`.
 
 A batch is one transaction. Integers go through JavaScript numbers, so one beyond 2^53 - 1 throws instead of changing.
 
@@ -134,7 +138,7 @@ Turn on the trait where you depend on this package, and add both products to you
 .product(name: "StructuredQueriesSQLite", package: "swift-structured-queries"),
 ```
 
-`run` is for a query whose rows you do not need. `fetchAll` returns the rows of a table, of joined tables, or of the columns you select. `D1Statement(query)` gives the statement for `batch`.
+`run` is for a query whose rows you do not need. `fetchAll` returns the rows of a table, of joined tables, or of the columns you select. `SQLStatement(query)` gives the statement for `batch`.
 
 swift-structured-queries needs Foundation and key paths. The module grows from about 5 MB to about 47 MB, and it does not build with Embedded Swift. Without the trait your package does not download it.
 
@@ -201,7 +205,6 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 - Bodies are read into memory, except the response of `Fetcher.open`, which arrives before its body. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off.
 - Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
-- D1 has no sessions (read replication).
 - R2 has no multipart uploads, checksums, storage classes or customer keys (SSE-C).
 - `Response` cannot send a body that is already compressed. The runtime compresses it again.
 - Email handlers are not wrapped yet.

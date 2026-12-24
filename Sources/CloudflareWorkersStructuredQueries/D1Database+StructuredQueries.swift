@@ -3,7 +3,7 @@ public import CloudflareWorkers
 import Foundation
 public import StructuredQueriesCore
 
-extension D1Statement {
+extension SQLStatement {
   /// The SQL of the query, with each of its values bound to a `?`.
   ///
   /// Throws `unsupportedNumber` for an unsigned integer that SQLite cannot hold, and the error of a value that could
@@ -15,7 +15,7 @@ extension D1Statement {
 
   init(_ fragment: QueryFragment) throws {
     guard !fragment.isEmpty else { throw DescribedError("The query has no SQL, for example because it inserts no rows.") }
-    let bindings = try fragment.prepare { _ in "?" }.bindings.map { try D1Value($0) }
+    let bindings = try fragment.prepare { _ in "?" }.bindings.map { try SQLValue($0) }
     // D1 binds every number as a REAL. Without the cast `7 / 2` is 3.5, which an INTEGER column stores as it is.
     // The cast alone has INTEGER affinity, so 7 would match '007' in a TEXT column. The `+` removes the affinity.
     let sql = fragment.prepare { offset in
@@ -25,7 +25,7 @@ extension D1Statement {
   }
 }
 
-extension D1Value {
+extension SQLValue {
   /// Follows the SQLite driver of swift-structured-queries, so both read what the other wrote.
   init(_ binding: QueryBinding) throws {
     switch binding {
@@ -61,7 +61,7 @@ extension D1Database {
   public nonisolated(nonsending) func run(_ query: some StructuredQueriesCore.Statement<()>) async throws -> D1Result {
     let fragment = query.query
     guard !fragment.isEmpty else { return D1Result(rows: [], changes: 0) }
-    return try await run(D1Statement(fragment))
+    return try await run(SQLStatement(fragment))
   }
 
   /// The rows of a query that selects columns or returns them.
@@ -97,7 +97,7 @@ extension D1Database {
     _ fragment: QueryFragment, _ row: (inout D1QueryDecoder) throws -> Output
   ) async throws -> [Output] {
     guard !fragment.isEmpty else { return [] }
-    return try await rows(D1Statement(fragment)).map { values in
+    return try await rows(SQLStatement(fragment)).map { values in
       var decoder = D1QueryDecoder(values: values)
       return try row(&decoder)
     }
@@ -106,11 +106,11 @@ extension D1Database {
 
 /// Reads the values of a row in the order of the columns.
 struct D1QueryDecoder: QueryDecoder {
-  let values: [D1Value]
+  let values: [SQLValue]
   var index = 0
 
   /// `nil` for `NULL`. Throws instead of stopping the Worker when the query has fewer columns than the type.
-  private mutating func next<Value>(_ type: Value.Type, _ read: (D1Value) -> Value?) throws(QueryDecodingError) -> Value? {
+  private mutating func next<Value>(_ type: Value.Type, _ read: (SQLValue) -> Value?) throws(QueryDecodingError) -> Value? {
     // An optional reads `missingRequiredColumn` as `nil`, which would hide the missing column.
     guard values.indices.contains(index) else { throw .other(WorkersError.unexpectedValue("column \(index + 1)")) }
     defer { index += 1 }
