@@ -29,6 +29,10 @@ public struct Env {
     D1Database(object: try binding(name.rawValue, providing: "prepare"))
   }
 
+  public func r2(_ name: R2Bucket.Name) throws(WorkersError) -> R2Bucket {
+    R2Bucket(object: try binding(name.rawValue, providing: "createMultipartUpload"))
+  }
+
   /// A queue this Worker sends to.
   public func queue(_ name: Queue.Name) throws(WorkersError) -> Queue {
     Queue(object: try binding(name.rawValue, providing: "sendBatch"))

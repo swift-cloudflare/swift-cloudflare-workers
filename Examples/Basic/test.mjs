@@ -99,6 +99,43 @@ try {
     ].join("\n"),
   );
 
+  assert.equal(
+    await (await worker.fetch("/r2")).text(),
+    [
+      "stored 健康/a 5 true true",
+      "head true true 1798000000000 値",
+      "missing true true",
+      "body 0,255,7,8,9",
+      "range 1..<3 255,7",
+      "range 3..<5 8,9",
+      "range 3..<5 8,9",
+      "range 3..<5 8,9",
+      "range 0..<2 0,255",
+      "range 0..<5 0,255,7,8,9",
+      "outside true",
+      "limit bodyTooLarge(limit: 4) 4",
+      "get if yes no no no yes no yes",
+      "get if missing",
+      "put if true true 一",
+      "empty true",
+      "list list/a,list/b,list/c/1 list/c/2 true true",
+      "folders list/a,list/b list/c/ list/a",
+      "deleted list/c/2",
+    ].join("\n"),
+  );
+  const file = (headers) => worker.fetch("/file", { headers });
+  const whole = await file({});
+  assert.deepEqual([whole.status, whole.headers.get("content-type"), await whole.text()], [200, "text/plain", "0123456789"]);
+  const part = await file({ Range: "bytes=2-4" });
+  assert.deepEqual([part.status, part.headers.get("content-range"), await part.text()], [206, "bytes 2-4/10", "234"]);
+  assert.deepEqual([whole.headers.get("content-disposition"), whole.headers.get("cache-control")], ["attachment", "max-age=60"]);
+  const unchanged = await file({ "If-None-Match": whole.headers.get("etag") });
+  assert.deepEqual([unchanged.status, unchanged.headers.get("cache-control")], [304, "max-age=60"]);
+  for (const headers of [{ Range: "bytes=2-4", "If-Range": '"old"' }, { "If-None-Match": "abc" }, { "If-None-Match": '"old"' }]) {
+    const response = await file(headers);
+    assert.deepEqual([response.status, await response.text()], [200, "0123456789"]);
+  }
+
   const cron = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*%2F5+*+*+*+*");
   assert.equal(cron.status, 200);
   assert.equal(await eventually("cron"), "*/5 * * * *");

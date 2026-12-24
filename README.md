@@ -26,7 +26,7 @@ struct App: Worker {
 | | Workers |
 |---|---|
 | `Worker.fetch` | the `fetch` handler |
-| `Env.string`, `Env.variables`, `Env.kv`, `Env.d1`, `Env.service` | variables and secrets, KV, D1, service bindings |
+| `Env.string`, `Env.variables`, `Env.kv`, `Env.d1`, `Env.r2`, `Env.service` | variables and secrets, KV, D1, R2, service bindings |
 | `Worker.queue`, `Env.queue` | Queues: receiving and sending |
 | `Worker.scheduled` | cron triggers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
@@ -135,6 +135,22 @@ An integer is bound as `+CAST(? AS INTEGER)`, because D1 passes numbers as `REAL
 
 Dates and UUIDs are stored as text, in the form its SQLite driver writes. D1 takes up to 100 values in one statement, so insert many rows in parts.
 
+## R2
+
+```swift
+let bucket = try env.r2("UPLOADS")
+try await bucket.put("cat.png", request.body, httpMetadata: R2HTTPMetadata(contentType: "image/png"))
+
+guard let object = try await bucket.get("cat.png") else { return Response("Not Found", status: .notFound) }
+let bytes = try await object.body(maximumSize: 10_000_000)
+```
+
+`get` returns before the body is read, so you can check `object.metadata.size` first. Then call `body` or `cancel`. Bodies are held in memory, and a Worker has 128 MB of it.
+
+`get` and `put` take a condition, such as `onlyIf: .etagMatches(etag)`. `get` then tells an object that does not meet it apart from a missing one, and `put` returns `nil` and stores nothing. `.etagDoesNotMatch("*")` stores an object only where there is none.
+
+The range and the condition can also be headers of a request. To serve files to a browser, start from `serve` in the [example](Examples/Basic/Sources/App/Files.swift), which answers with the statuses 206, 304 and 416.
+
 ## Durable Objects
 
 ```swift
@@ -173,7 +189,9 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 - Bodies are read into memory, except the response of `Fetcher.open`, which arrives before its body. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off.
 - Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
 - D1 has no sessions (read replication).
-- R2 and email handlers are not wrapped yet.
+- R2 has no multipart uploads, checksums, storage classes or customer keys (SSE-C).
+- `Response` cannot send a body that is already compressed. The runtime compresses it again.
+- Email handlers are not wrapped yet.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 
