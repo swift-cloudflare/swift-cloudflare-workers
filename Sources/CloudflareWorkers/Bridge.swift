@@ -25,6 +25,11 @@ extension JSObject {
     return try await wait(for: try reflect.call("apply", [property(method), self, array]))
   }
 
+  /// The value of this promise.
+  func settled() async throws(WorkersError) -> JSValue {
+    try await wait(for: .object(self))
+  }
+
   private func wait(for value: JSValue) async throws(WorkersError) -> JSValue {
     var returned = value
     // What comes through RPC, such as the steps of a workflow, can be awaited but is no `Promise`.

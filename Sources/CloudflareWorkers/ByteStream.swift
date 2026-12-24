@@ -154,6 +154,12 @@ final class Reader {
     return nil
   }
 
+  func releaseLock() throws(WorkersError) {
+    _ = try reader?.call("releaseLock")
+    isFinished = true
+    reader = nil
+  }
+
   deinit {
     guard let reader, !isFinished else { return }
     _ = JSPromise.async { () throws(JSException) -> Void in _ = try? await reader.callAsync("cancel") }
