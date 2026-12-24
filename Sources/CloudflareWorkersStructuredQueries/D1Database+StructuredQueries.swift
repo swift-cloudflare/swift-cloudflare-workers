@@ -17,8 +17,9 @@ extension D1Statement {
     guard !fragment.isEmpty else { throw DescribedError("The query has no SQL, for example because it inserts no rows.") }
     let bindings = try fragment.prepare { _ in "?" }.bindings.map { try D1Value($0) }
     // D1 binds every number as a REAL. Without the cast `7 / 2` is 3.5, which an INTEGER column stores as it is.
+    // The cast alone has INTEGER affinity, so 7 would match '007' in a TEXT column. The `+` removes the affinity.
     let sql = fragment.prepare { offset in
-      if case .integer = bindings[offset - 1] { "CAST(? AS INTEGER)" } else { "?" }
+      if case .integer = bindings[offset - 1] { "+CAST(? AS INTEGER)" } else { "?" }
     }.sql
     self.init(rawSQL: sql, bindings)
   }
@@ -162,7 +163,7 @@ struct D1QueryDecoder: QueryDecoder {
   mutating func decode(_ columnType: Date.Type) throws(QueryDecodingError) -> Date? {
     guard let text = try decode(String.self) else { return nil }
     // Foundation reads up to 10 digits into an `Int`, which overflows and stops the Worker where `Int` is 32 bits
-    // (#64).
+    // (#64). A date inside a JSON column does not come through here.
     guard text.split(whereSeparator: { !$0.isNumber }).allSatisfy({ $0.count < 10 }) else { throw .typeMismatch(columnType) }
     for fractionalSeconds in [true, false] {
       if let date = try? Date(text, strategy: Date.ISO8601FormatStyle.timestamp(fractionalSeconds: fractionalSeconds)) { return date }

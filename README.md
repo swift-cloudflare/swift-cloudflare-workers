@@ -125,9 +125,13 @@ Turn on the trait where you depend on this package, and add both products to you
 
 swift-structured-queries needs Foundation and key paths. The module grows from about 5 MB to about 47 MB, and it does not build with Embedded Swift. Without the trait your package does not download it.
 
-`\(raw:)` in its `#sql` macro puts text into the SQL as it is. Do not give it a value from a request.
+`\(raw:)`, in `#sql` or any `QueryFragment`, puts text into the SQL as it is, and so does `QueryFragment(stringLiteral:)`. Do not give them a value from a request.
 
-An integer is bound as `CAST(? AS INTEGER)`, because D1 passes numbers as `REAL` and `7 / 2` would be 3.5.
+Check the range of a date or a number of seconds from a request before you put it in a query. swift-structured-queries stops the Worker for some values, such as a date beyond the range of `Int64` in a `UnixTimeRepresentation` column.
+
+A date inside a JSON column stops the Worker when its text has 10 or more digits in a row ([#64](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/64)). If others can write that column, use `String` for the date.
+
+An integer is bound as `+CAST(? AS INTEGER)`, because D1 passes numbers as `REAL` and `7 / 2` would be 3.5.
 
 Dates and UUIDs are stored as text, in the form its SQLite driver writes. D1 takes up to 100 values in one statement, so insert many rows in parts.
 

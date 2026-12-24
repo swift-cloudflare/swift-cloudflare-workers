@@ -62,9 +62,10 @@ func log(_ database: D1Database) -> String? {
   }
 
   // D1 は数値をすべて REAL で渡す。CAST がないと整数の割り算が小数になり、INTEGER の列に 3.5 が入る。
+  // + がないと、TEXT の列との比較で 7 が '007' にも一致する。
   @Test func bindsIntegersAsIntegers() throws {
     let update = try D1Statement(Reminder.update { $0.listID /= 2 })
-    #expect(update.sql.contains("CAST(? AS INTEGER)"))
+    #expect(update.sql.contains("+CAST(? AS INTEGER)"))
     #expect(update.bindings == [2])
     let others = try D1Statement(Event.where { $0.ratio.eq(0.5) && $0.data.eq([1]) })
     #expect(!others.sql.contains("CAST"))
