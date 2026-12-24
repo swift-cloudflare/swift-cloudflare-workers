@@ -14,10 +14,9 @@ extension JSObject {
   func callAsync(_ method: String, _ arguments: [any ConvertibleToJSValue] = []) async throws(WorkersError) -> JSValue {
     let returned = try call(method, arguments)
     guard let promise = JSPromise(from: returned) else { return returned }
-    do {
-      return try await promise.value()
-    } catch {
-      throw WorkersError(error.thrownValue)
+    switch await promise.outcome() {
+    case .fulfilled(let value): return value
+    case .rejected(let error): throw WorkersError(error)
     }
   }
 }

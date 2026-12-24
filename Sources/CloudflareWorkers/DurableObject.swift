@@ -76,18 +76,25 @@ public struct DurableObjectState {
   /// there is no `await` in between. If `operation` throws, the runtime resets the object and the current request fails, so
   /// catch what you expect.
   public func blockConcurrency(_ operation: @escaping () async throws -> Void) async throws(WorkersError) {
-    _ = try await object.callAsync("blockConcurrencyWhile", [blockingClosure(operation, name: "blockConcurrency")])
+    try await object.blockConcurrency("blockConcurrency", operation)
   }
 }
 
-private func blockingClosure(_ operation: @escaping () async throws -> Void, name: String) -> JSOneshotClosure {
-  JSOneshotClosure.async { _ throws(JSException) -> JSValue in
-    do {
-      try await operation()
-    } catch {
-      throw report(error, event: name)
+extension JSObject {
+  /// Runs `operation` in `blockConcurrencyWhile` of the state of a Durable Object.
+  fileprivate func blockConcurrency(_ name: String, _ operation: @escaping () async throws -> Void) async throws(WorkersError) {
+    let callback = Callback { _ in
+      Callback.promise { () throws(JSException) in
+        do {
+          try await operation()
+        } catch {
+          throw report(error, event: name)
+        }
+        return .undefined
+      }
     }
-    return .undefined
+    defer { callback.release() }
+    _ = try await callAsync("blockConcurrencyWhile", [callback.function])
   }
 }
 
@@ -95,7 +102,7 @@ private func blockingClosure(_ operation: @escaping () async throws -> Void, nam
 func start(_ instance: any DurableObject, state: JSObject, named name: String) -> JSPromise {
   JSPromise.async { () throws(JSException) -> JSValue in
     do {
-      _ = try await state.callAsync("blockConcurrencyWhile", [blockingClosure({ try await instance.prepare() }, name: "\(name).prepare")])
+      try await state.blockConcurrency("\(name).prepare") { try await instance.prepare() }
     } catch {
       throw JSException(message: "\(describe(error))")
     }
@@ -107,7 +114,7 @@ func start(_ instance: any DurableObject, state: JSObject, named name: String) -
 func handlers(for instance: any DurableObject, named name: String) -> JSObject {
   let handlers = JSObject()
   handlers["fetch"] = .object(
-    JSClosure.async { arguments throws(JSException) -> JSValue in
+    Callback.async { arguments throws(JSException) -> JSValue in
       do {
         guard let request = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
         return .object(try await instance.fetch(Request(request)).jsObject())
@@ -116,7 +123,7 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
       }
     })
   handlers["alarm"] = .object(
-    JSClosure.async { arguments throws(JSException) -> JSValue in
+    Callback.async { arguments throws(JSException) -> JSValue in
       do {
         try await instance.alarm(AlarmEvent(arguments.first?.object))
       } catch {
@@ -319,6 +326,8 @@ public struct DurableObjectStorage {
           if case .failure(let error) = outcome { return JSError(message: "\(describe(error))").jsValue }
           return .undefined
         }
+        // It frees itself only when it is called.
+        defer { closure.release() }
         _ = try transact.throws(object, closure)
       }
     } catch {

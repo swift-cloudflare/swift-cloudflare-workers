@@ -86,15 +86,19 @@ private func sendEmail(_ email: JSObject, with object: JSObject, _ method: Strin
   }
   // `callAsync` keeps only the name and the message of an error.
   guard let function = object[method].function else { throw .unexpectedValue(method) }
+  let thrown: JSValue
   do {
     let returned = try function.throws(this: object, arguments: [email])
     guard let promise = JSPromise(from: returned) else { return returned }
-    return try await promise.value()
+    switch await promise.outcome() {
+    case .fulfilled(let value): return value
+    case .rejected(let error): thrown = error
+    }
   } catch {
-    let thrown = (error as? JSException)?.thrownValue ?? .undefined
-    if let code = thrown.object?["code"].string { throw .email(code: code, message: thrown.object?["message"].string ?? "") }
-    throw WorkersError(thrown)
+    thrown = (error as? JSException)?.thrownValue ?? .undefined
   }
+  if let code = thrown.object?["code"].string { throw .email(code: code, message: thrown.object?["message"].string ?? "") }
+  throw WorkersError(thrown)
 }
 
 /// An email to send or to answer with.
