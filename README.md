@@ -33,6 +33,7 @@ struct App: Worker {
 | `Worker.tail` | Tail Workers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
 | `Workflow`, `Env.workflow` | Workflows: defining, starting and controlling |
+| `Fetcher.call`, `Worker.rpc`, `DurableObject.rpc` | RPC: calling methods of other Workers and Durable Objects, and exposing your own |
 | `Env.rateLimiter` | rate limits |
 | `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
 | `Env.analytics`, `Env.pipeline`, `Env.hyperdrive`, `Env.dispatchNamespace` | Analytics Engine, Pipelines, Hyperdrive (connection details only), Workers for Platforms |
@@ -298,6 +299,33 @@ List the class in your Worker with `static var durableObjects: [String: any Dura
 
 Those values are stored as JavaScript values, so a class written in JavaScript and one written in Swift can read the same storage.
 
+## RPC
+
+Call a method of another Worker or of a Durable Object, written in Swift or in JavaScript. To name the class to call, set `entrypoint` in `wrangler.jsonc`: `"services": [{ "binding": "CALCULATOR", "service": "tools", "entrypoint": "Calculator" }]`.
+
+```swift
+let sum = try await env.service("CALCULATOR").call("add", 1, 2)
+let count = try await env.durableObjects(.counters).object(named: "a").call("add", ["amount": 5])
+```
+
+To expose methods, copy the new `worker/index.js` from the example and name them there. Only those can be called:
+
+```js
+export const Calculator = entrypoint("Calculator", ["add"]);
+export const Counter = durableObject("Counter", ["add"]);
+```
+
+```swift
+func rpc(_ call: RPCCall, env: Env, context: ExecutionContext) async throws -> RPCValue {
+  switch (call.entrypoint, call.method) {
+  case ("Calculator", "add"): return .number((call[0].number ?? 0) + (call[1].number ?? 0))
+  default: throw WorkersError.unhandledEvent(call.method)
+  }
+}
+```
+
+A Durable Object has `rpc(_:)` for the same. Values are JSON-like, with bytes and dates in addition. The caller gets the text of every error, also of one from a database. If you do not trust the caller, catch errors and throw `WorkersError.javaScript(name:message:)` to choose what it sees. The name arrives only if both Workers have `compatibility_date` 2026-04-21 or later.
+
 ## Workflows
 
 ```swift
@@ -339,7 +367,7 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 ## Limits
 
 - Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` there, or count the bytes.
-- Durable Objects have no RPC methods. Call them with `fetch`.
+- RPC carries data only: no functions, streams or objects with methods.
 - R2 has no checksums, storage classes or customer keys (SSE-C).
 - `Response` cannot send a body that is already compressed. The runtime compresses it again.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.

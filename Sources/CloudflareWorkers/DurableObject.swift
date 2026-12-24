@@ -23,6 +23,9 @@ public protocol DurableObject: AnyObject {
   /// Whether `fetch` gets the body of this request as `Request.stream` instead of `Request.body`. The default is `false`.
   func streamsBody(of request: HTTPRequest) -> Bool
 
+  /// Handles a call of a method that `worker/index.js` exposes for this class. See `Worker.rpc`.
+  nonisolated(nonsending) func rpc(_ call: RPCCall) async throws -> RPCValue
+
   /// Handles a message to a socket from `DurableObjectState.acceptWebSocket`.
   nonisolated(nonsending) func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws
 
@@ -44,6 +47,10 @@ extension DurableObject {
   public nonisolated(nonsending) func prepare() async throws {}
 
   public func streamsBody(of request: HTTPRequest) -> Bool { false }
+
+  public nonisolated(nonsending) func rpc(_ call: RPCCall) async throws -> RPCValue {
+    throw WorkersError.unhandledEvent("rpc \(call.entrypoint).\(call.method)")
+  }
 
   public nonisolated(nonsending) func webSocketMessage(_ socket: WebSocket, _ message: WebSocketMessage) async throws {
     throw WorkersError.unhandledEvent("webSocketMessage")
@@ -154,6 +161,15 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
         return .object(try await instance.fetch(request).jsObject())
       } catch {
         throw report(error, event: "\(name).fetch")
+      }
+    })
+  handlers["rpc"] = .object(
+    Callback.async { arguments throws(JSException) -> JSValue in
+      do {
+        guard arguments.count >= 2 else { throw WorkersError.unexpectedValue("rpc") }
+        return try await instance.rpc(RPCCall(entrypoint: .string(name), method: arguments[0], arguments: arguments[1])).javaScriptValue()
+      } catch {
+        return try fail(with: error, in: "\(name).rpc")
       }
     })
   handlers["webSocketMessage"] = webSocketHandler("\(name).webSocketMessage") { socket, arguments in
