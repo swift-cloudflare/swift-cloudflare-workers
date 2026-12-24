@@ -117,3 +117,13 @@ extension VectorIndex {
     public init(stringLiteral value: String) { rawValue = value }
   }
 }
+
+extension WorkflowBinding {
+  /// The `binding` of a workflow in `wrangler.jsonc`. Add your own as static members to write `env.workflow(.signup)`.
+  public struct Name: ExpressibleByStringLiteral, Equatable, Sendable {
+    public let rawValue: String
+
+    public init(_ rawValue: String) { self.rawValue = rawValue }
+    public init(stringLiteral value: String) { rawValue = value }
+  }
+}

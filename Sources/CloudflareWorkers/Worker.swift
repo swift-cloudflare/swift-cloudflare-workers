@@ -9,6 +9,9 @@ public protocol Worker: Sendable {
   /// The Durable Objects of this Worker, by the class name in `wrangler.jsonc`.
   static var durableObjects: [String: any DurableObject.Type] { get }
 
+  /// The workflows of this Worker, by the class name in `wrangler.jsonc`.
+  static var workflows: [String: any Workflow.Type] { get }
+
   /// The longest body to read for this request, in bytes. `nil` means no limit, which is the default.
   ///
   /// This runs before the body is read. For a longer body, `responseToOversizedBody` answers instead of `fetch`.
@@ -62,6 +65,8 @@ public protocol Worker: Sendable {
 
 extension Worker {
   public static var durableObjects: [String: any DurableObject.Type] { [:] }
+
+  public static var workflows: [String: any Workflow.Type] { [:] }
 
   public func maximumBodySize(for request: HTTPRequest) -> Int? { nil }
 
@@ -179,6 +184,19 @@ extension Worker {
           throw report(error, event: "scheduled")
         }
         return .undefined
+      })
+    handlers["workflow"] = .object(
+      JSClosure.async { arguments throws(JSException) -> JSValue in
+        let name = arguments.first?.string ?? ""
+        do {
+          guard arguments.count >= 4, let type = workflows[name], let event = arguments[1].object, let step = arguments[2].object,
+            let env = arguments[3].object
+          else { throw WorkersError.unhandledEvent("workflow \(name)") }
+          let output = try await type.init(env: Env(object: env)).run(WorkflowEvent(event), step: WorkflowStep(object: step))
+          return try output.map(parseJSON) ?? .undefined
+        } catch {
+          return try fail(with: error, in: name)
+        }
       })
     handlers["durableObject"] = .object(
       JSClosure { arguments in

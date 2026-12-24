@@ -49,6 +49,7 @@ public struct DescribedError: Error, Equatable, Sendable, CustomStringConvertibl
 func describe(_ error: any Error) -> String {
   #if hasFeature(Embedded)
   if let error = error as? DescribedError { return error.description }
+  if let error = error as? NonRetryableError { return error.description }
   if let error = error as? WorkersError { return error.description }
   if let error = error as? JSException { return "JSException(\(error.thrownValue))" }
   return "unknown error"

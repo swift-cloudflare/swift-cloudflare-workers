@@ -12,7 +12,25 @@ extension JSObject {
   }
 
   func callAsync(_ method: String, _ arguments: [any ConvertibleToJSValue] = []) async throws(WorkersError) -> JSValue {
-    let returned = try call(method, arguments)
+    try await wait(for: try call(method, arguments))
+  }
+
+  /// Calls a method of an object that stands for one elsewhere, such as the step of a workflow.
+  ///
+  /// `call` would go through `apply` of the function, which such an object takes for the name of a method over there.
+  func callRemote(_ method: String, _ arguments: [any ConvertibleToJSValue] = []) async throws(WorkersError) -> JSValue {
+    guard let reflect = JSObject.global.Reflect.object else { throw .unexpectedValue("Reflect") }
+    let array = JSObject.global.Array.function!.new()
+    for (index, argument) in arguments.enumerated() { array[index] = argument.jsValue }
+    return try await wait(for: try reflect.call("apply", [property(method), self, array]))
+  }
+
+  private func wait(for value: JSValue) async throws(WorkersError) -> JSValue {
+    var returned = value
+    // What comes through RPC, such as the steps of a workflow, can be awaited but is no `Promise`.
+    if JSPromise(from: returned) == nil, returned.object?["then"].function != nil {
+      returned = try JSObject.global.Promise.object?.call("resolve", [returned]) ?? returned
+    }
     guard let promise = JSPromise(from: returned) else { return returned }
     switch await promise.outcome() {
     case .fulfilled(let value): return value
