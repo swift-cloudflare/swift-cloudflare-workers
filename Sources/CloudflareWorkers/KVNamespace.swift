@@ -38,6 +38,11 @@ public struct KVNamespace {
     return value.object == nil ? nil : copyBytes(value)
   }
 
+  /// The value in parts. KV stores up to 25 MiB for a key.
+  public func stream(_ key: String, cacheTTL: Int? = nil) async throws(WorkersError) -> ByteStream? {
+    try await object.callAsync("get", [key, options("stream", cacheTTL)]).object.map { ByteStream($0) }
+  }
+
   /// The values in the order of `keys`, with `nil` for a key that does not exist. The runtime accepts up to 100 keys at
   /// once.
   public func get(_ keys: [String], cacheTTL: Int? = nil) async throws(WorkersError) -> [String?] {
@@ -92,6 +97,13 @@ public struct KVNamespace {
     _ key: String, _ value: [UInt8], expirationTTL: Int? = nil, expirationMilliseconds: Int64? = nil, metadata: String? = nil
   ) async throws(WorkersError) {
     try await put(key, JSUint8Array(value).jsValue, expirationTTL, expirationMilliseconds, metadata)
+  }
+
+  /// Stores what comes from a stream. The parameters are those of the other `put`.
+  public func put(
+    _ key: String, _ value: ByteStream, expirationTTL: Int? = nil, expirationMilliseconds: Int64? = nil, metadata: String? = nil
+  ) async throws(WorkersError) {
+    try await put(key, value.object.jsValue, expirationTTL, expirationMilliseconds, metadata)
   }
 
   public func delete(_ key: String) async throws(WorkersError) {

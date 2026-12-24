@@ -1,3 +1,4 @@
+public import HTTPTypes
 import JavaScriptEventLoop
 import JavaScriptKit
 
@@ -19,6 +20,9 @@ public protocol DurableObject: AnyObject {
   /// in between.
   nonisolated(nonsending) func fetch(_ request: Request) async throws -> Response
 
+  /// Whether `fetch` gets the body of this request as `Request.stream` instead of `Request.body`. The default is `false`.
+  func streamsBody(of request: HTTPRequest) -> Bool
+
   /// Runs at the time given to `DurableObjectStorage.setAlarm`. Throwing runs it again later, a limited number of times.
   nonisolated(nonsending) func alarm() async throws
 
@@ -28,6 +32,8 @@ public protocol DurableObject: AnyObject {
 
 extension DurableObject {
   public nonisolated(nonsending) func prepare() async throws {}
+
+  public func streamsBody(of request: HTTPRequest) -> Bool { false }
 
   public nonisolated(nonsending) func alarm(_ event: AlarmEvent) async throws {
     try await alarm()
@@ -116,8 +122,14 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
   handlers["fetch"] = .object(
     Callback.async { arguments throws(JSException) -> JSValue in
       do {
-        guard let request = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
-        return .object(try await instance.fetch(Request(request)).jsObject())
+        guard let object = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
+        var request = Request(head: try Request.head(of: object))
+        if instance.streamsBody(of: request.head) {
+          request.stream = object["body"].object.map { ByteStream($0) }
+        } else {
+          request.body = try await readBody(of: object, limit: nil)
+        }
+        return .object(try await instance.fetch(request).jsObject())
       } catch {
         throw report(error, event: "\(name).fetch")
       }

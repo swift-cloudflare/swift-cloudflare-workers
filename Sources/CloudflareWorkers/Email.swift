@@ -36,6 +36,14 @@ public struct IncomingEmail {
     return try await readStream(stream, limit: maximumSize)
   }
 
+  /// The whole email in MIME format, in parts. Use it instead of `content`.
+  public var stream: ByteStream {
+    get throws(WorkersError) {
+      guard let stream = object["raw"].object else { throw .unexpectedValue("IncomingEmail") }
+      return ByteStream(stream)
+    }
+  }
+
   /// Refuses the email. The sending server tells the sender the reason.
   public func reject(_ reason: String) throws(WorkersError) {
     _ = try object.call("setReject", [reason])

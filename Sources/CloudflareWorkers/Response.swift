@@ -1,14 +1,25 @@
 public import HTTPTypes
+import JavaScriptEventLoop
 import JavaScriptKit
 
-/// An HTTP response whose body is already in memory.
+/// An HTTP response. Its body is in memory, unless there is a `stream`.
 public struct Response: Sendable {
   public var head: HTTPResponse
   public var body: [UInt8]
+  /// The body in parts, which is sent instead of `body`.
+  public var stream: ByteStream?
 
   public init(status: HTTPResponse.Status = .ok, headers: HTTPFields = [:], body: [UInt8] = []) {
     head = HTTPResponse(status: status, headerFields: headers)
     self.body = body
+  }
+
+  /// Sends the head right away and the body as it comes.
+  ///
+  /// To pass a response on, take the parts of an `IncomingResponse`: `Response(status: a.status, headers: a.headers, stream: a.stream)`.
+  public init(status: HTTPResponse.Status = .ok, headers: HTTPFields = [:], stream: ByteStream?) {
+    self.init(status: status, headers: headers)
+    self.stream = stream
   }
 
   public init(
@@ -41,13 +52,22 @@ public struct Response: Sendable {
       return try validJSObject()
     } catch {
       Console.error("Invalid response: \(describe(error))")
+      cancelStream()
       return JSObject.global.Response.function!.new(JSValue.null, makeObject(["status": 500]))
     }
   }
 
+  /// Lets the one who writes the stream end, when nobody will read it.
+  private func cancelStream() {
+    guard let stream else { return }
+    _ = JSPromise.async { () throws(JSException) -> Void in await stream.cancel() }
+  }
+
   func validJSObject() throws(WorkersError) -> JSObject {
     let allowsBody = ![101, 204, 205, 304].contains(status.code)
-    let content: JSValue = allowsBody && !body.isEmpty ? JSUint8Array(body).jsValue : .null
+    let content: JSValue =
+      if !allowsBody { .null } else if let stream { .object(stream.object) } else if !body.isEmpty { JSUint8Array(body).jsValue } else { .null }
+    if !allowsBody { cancelStream() }
     let options = makeObject(["status": status.code, "headers": headers.jsArray()])
     do {
       return try JSObject.global.Response.function!.throws.new(content, options)

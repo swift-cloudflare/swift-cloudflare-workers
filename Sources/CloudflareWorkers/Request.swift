@@ -1,10 +1,12 @@
 public import HTTPTypes
 import JavaScriptKit
 
-/// An HTTP request whose body is already in memory.
+/// An HTTP request. Its body is in memory, unless there is a `stream`.
 public struct Request: Sendable {
   public var head: HTTPRequest
   public var body: [UInt8]
+  /// The body in parts, instead of `body`. The Worker gets one where `Worker.streamsBody` asks for it.
+  public var stream: ByteStream?
   /// What Cloudflare knows about the client. `nil` for a request that you made.
   ///
   /// Another Worker that calls this one can leave it out or write anything into it.
@@ -63,7 +65,8 @@ public struct Request: Sendable {
     let options = makeObject([
       "method": head.method.rawValue,
       "headers": head.headerFields.jsArray(),
-      "body": body.isEmpty ? nil : JSUint8Array(body).jsValue,
+      "body": stream?.object.jsValue ?? (body.isEmpty ? nil : JSUint8Array(body).jsValue),
+      "duplex": stream == nil ? nil : "half",
       "redirect": "manual",
     ])
     do {

@@ -17,6 +17,9 @@ public struct IncomingResponse {
   public var status: HTTPResponse.Status { head.status }
   public var headers: HTTPFields { head.headerFields }
 
+  /// The body in parts. `nil` if there is none. Use it instead of `body`.
+  public var stream: ByteStream? { object["body"].object.map { ByteStream($0) } }
+
   /// Reads the body. Call it once. Throws `.bodyTooLarge` for a body longer than `maximumSize` bytes.
   public func body(maximumSize: Int? = nil) async throws(WorkersError) -> [UInt8] {
     try await readBody(of: object, limit: maximumSize)

@@ -37,15 +37,39 @@ struct App: Worker {
 | `Env.json`, `Env.storedSecret`, `Env.version` | variables that are not text, Secrets Store, version metadata |
 | `Env.analytics`, `Env.pipeline`, `Env.hyperdrive`, `Env.dispatchNamespace` | Analytics Engine, Pipelines, Hyperdrive (connection details only), Workers for Platforms |
 | `Env.service("ASSETS")` | static assets |
-| `Env.ai`, `Env.vectorIndex` | Workers AI (without streaming), Vectorize |
+| `Env.ai`, `Env.vectorIndex` | Workers AI, Vectorize |
 | `Fetcher.global.fetch` | `fetch()`, with a timeout, a limit on the response body, redirects and `cf` options |
 | `Fetcher.global.open` | `fetch()` that returns before the body is read |
+| `ByteStream` | `ReadableStream`: bodies that arrive or are sent in parts |
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
 | `Console` | Workers Logs |
 
 `Request` and `Response` are `Sendable` values built on [swift-http-types](https://github.com/apple/swift-http-types), which this library re-exports. There are no macros and no Foundation.
+
+## Streams
+
+A body is in memory unless you ask for a stream. A Worker has 128 MB of memory, so use one for bodies that can be large, or to send the first part before the last one is ready.
+
+```swift
+func streamsBody(of request: HTTPRequest) -> Bool { request.path == "/upload" }
+
+func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws -> Response {
+  if let upload = request.stream {
+    try await env.kv("CACHE").put("upload", upload)
+  }
+  return Response(headers: [.contentType: "text/plain"], stream: try ByteStream { writer in
+    for line in 1...1000 { try await writer.write("\(line)\n") }
+  })
+}
+```
+
+Read a stream with `for try await part in stream`, collect it with `stream.bytes(maximumSize:)`, or pass it on. What you pass on does not go through Swift. `Fetcher.open`, `Cache.open`, `KVNamespace.stream`, `R2Bucket.get`, `IncomingEmail` and `AI.stream` give streams, and `Response`, `Request`, KV and R2 take them. R2 must know the size before: `stream.withSize(size)`.
+
+Streams need `compatibility_date` 2024-12-16 or later. With an earlier one, a slow client does not slow down the writer, and memory fills up.
+
+If the closure of `ByteStream` throws, the status is already sent. The client sees that the body broke off.
 
 ## Queues and cron
 
@@ -171,9 +195,9 @@ guard let object = try await bucket.get("cat.png") else { return Response("Not F
 let bytes = try await object.body(maximumSize: 10_000_000)
 ```
 
-`get` returns before the body is read, so you can check `object.metadata.size` first. Then call `body` or `cancel`. Bodies are held in memory, and a Worker has 128 MB of it.
+`get` returns before the body is read, so you can check `object.metadata.size` first. Then call `body` or `cancel`.
 
-To store an object that does not fit into memory, upload it in parts, over several requests if you like:
+`object.stream` gives the body in parts, and `put` takes a stream whose size is known. To store an object over several requests, upload it in parts:
 
 ```swift
 let upload = try await bucket.createMultipartUpload("video.mp4")
@@ -251,7 +275,8 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Limits
 
-- Bodies are read into memory, except the response of `Fetcher.open`, which arrives before its body. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off.
+- There is no WebSocket.
+- Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` there, or count the bytes.
 - Durable Objects have no RPC methods. Call them with `fetch`.
 - R2 has no checksums, storage classes or customer keys (SSE-C).
 - `Response` cannot send a body that is already compressed. The runtime compresses it again.
