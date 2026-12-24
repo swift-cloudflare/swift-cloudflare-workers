@@ -9,7 +9,7 @@ let memoryStorage = """
   (() => {
     let data = new Map(), alarm = null;
     return {
-      kv: { get: (k) => structuredClone(data.get(k)), put: (k, v) => { data.set(k, structuredClone(v)); }, delete: (k) => data.delete(k) },
+      kv: { get: (k) => structuredClone(data.get(k)), put: (k, v) => { data.set(k, structuredClone(v)); }, delete: (k) => data.delete(k), list: ({ limit = 1e9 }) => [...data].slice(0, limit) },
       transactionSync(body) { const before = new Map(data); try { return body(); } catch (e) { data = before; throw e; } },
       async setAlarm(t) { alarm = t; }, async getAlarm() { return alarm; }, async deleteAlarm() { alarm = null; },
     };
@@ -23,9 +23,18 @@ func makeStorage() -> DurableObjectStorage {
 
 final class Counter: DurableObject {
   let storage: DurableObjectStorage
+  let id: DurableObjectID?
   var requests = 0
 
-  init(storage: DurableObjectStorage, env: Env) { self.storage = storage }
+  init(state: DurableObjectState, env: Env) {
+    storage = state.storage
+    id = try? state.id
+  }
+
+  func prepare() async throws {
+    if try storage.json("broken") != nil { throw Failure() }
+    try storage.putJSON("prepared", "\"\(id?.string ?? "")\"")
+  }
 
   func fetch(_ request: Request) async throws -> Response {
     requests += 1
@@ -33,11 +42,27 @@ final class Counter: DurableObject {
     return Response("\(requests)")
   }
 
-  func alarm() async throws { try storage.putJSON("alarmed", "true") }
+  func alarm(_ event: AlarmEvent) async throws {
+    try storage.putJSON("alarmed", "[\(event.retryCount ?? -1),\(event.scheduledTimeMilliseconds ?? -1)]")
+  }
+}
+
+/// Has only the methods of 0.8.0.
+final class Plain: DurableObject {
+  let state: DurableObjectState
+
+  init(state: DurableObjectState, env: Env) { self.state = state }
+
+  func fetch(_ request: Request) async throws -> Response {
+    try await state.blockConcurrency { throw Failure() }
+    return Response("")
+  }
+
+  func alarm() async throws { try state.storage.putJSON("alarmed", "true") }
 }
 
 struct Counting: Worker {
-  static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }
+  static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self, "Plain": Plain.self] }
 
   func maximumBodySize(for request: HTTPRequest) -> Int? { request.path == "/long" ? 8 : 4 }
 
@@ -88,10 +113,11 @@ struct Counting: Worker {
 
   @Test func keepsOneInstanceBetweenRequests() async throws {
     let storage = makeStorage()
-    let state = JSObject()
+    let state = evaluate("{ id: { toString: () => 'f00' }, blockConcurrencyWhile: (body) => body() }")
     state["storage"] = .object(storage.object)
     let create = Counting.handlers(for: Counting())["durableObject"].function!
-    let counter = create("Counter", state, JSObject(), storage.transact).object!
+    let counter = try await JSPromise(from: create("Counter", state, JSObject(), storage.transact))!.value().object!
+    #expect(try storage.json("prepared") == #""f00""#)
     let namespace = JSObject()
     namespace["getByName"] = .object(JSClosure { _ in .object(counter) })
     let env = JSObject()
@@ -101,8 +127,77 @@ struct Counting: Worker {
     #expect(try await stub.fetch(Request(url: "https://counter/")).text == "2")
     await #expect(throws: WorkersError.self) { try await stub.fetch(Request(url: "https://counter/fail")) }
     _ = try await JSPromise(from: counter.alarm!())!.value()
-    #expect(try storage.json("alarmed") == "true")
+    #expect(try storage.json("alarmed") == "[-1,-1]")
+    _ = try await JSPromise(from: counter.alarm!(evaluate("{ retryCount: 2, isRetry: true, scheduledTime: 1800000000001 }")))!.value()
+    #expect(try storage.json("alarmed") == "[2,1800000000001]")
     #expect(create("Unknown", state, JSObject(), storage.transact).isUndefined)
+
+    // 準備に失敗したオブジェクトには、リクエストを渡さない。
+    try storage.putJSON("broken", "true")
+    await #expect(throws: JSException.self) {
+      _ = try await JSPromise(from: create("Counter", state, JSObject(), storage.transact))!.value()
+    }
+  }
+
+  @Test func runsAnAlarmWithoutItsEvent() async throws {
+    let storage = makeStorage()
+    let state = evaluate("{ blockConcurrencyWhile: (body) => body() }")
+    state["storage"] = .object(storage.object)
+    let create = Counting.handlers(for: Counting())["durableObject"].function!
+    let plain = try await JSPromise(from: create("Plain", state, JSObject(), storage.transact))!.value().object!
+    _ = try await JSPromise(from: plain.alarm!(evaluate("{ retryCount: 1 }")))!.value()
+    #expect(try storage.json("alarmed") == "true")
+    await #expect(throws: JSException.self) { _ = try await JSPromise(from: plain.fetch!(evaluate("new Request('https://a.test/')")))!.value() }
+  }
+
+  // SQLite を使わないクラスでは、プロパティを読むだけで例外が出る。素の読み方では、例外が Swift を素通りして
+  // Worker が固まる。
+  @Test func reportsAPropertyThatTheRuntimeRefuses() throws {
+    let refused = "get() { throw new Error('SQL is not enabled') }"
+    let error = WorkersError.javaScript(name: "Error", message: "SQL is not enabled")
+    let storage = DurableObjectStorage(object: evaluate("Object.defineProperties({}, { sql: { \(refused) }, kv: { \(refused) } })"), transact: JSObject())
+    #expect(throws: error) { try storage.run("SELECT 1") }
+    #expect(throws: error) { _ = try storage.databaseSize }
+    #expect(throws: error) { _ = try storage.json("a") }
+    let size = DurableObjectStorage(object: evaluate("{ sql: Object.defineProperty({}, 'databaseSize', { \(refused) }) }"), transact: JSObject())
+    #expect(throws: error) { _ = try size.databaseSize }
+  }
+
+  @Test func limitsObjectsToAJurisdiction() throws {
+    let namespace = DurableObjectNamespace(object: evaluate("{ jurisdiction(j) { return { idFromName: (n) => ({ toString: () => j + n, name: n }) }; } }"))
+    let id = try namespace.jurisdiction("eu").id(named: "a")
+    #expect(id.string == "eua")
+    #expect(id.name == "a")
+  }
+
+  @Test func listsValuesAsJSON() throws {
+    let storage = makeStorage()
+    try storage.putJSON("a", "[1]")
+    try storage.putJSON("b", "null")
+    #expect(try storage.list() == [.init(key: "a", json: "[1]"), .init(key: "b", json: "null")])
+    #expect(try storage.list(limit: 1).count == 1)
+  }
+
+  // 同じ名前の列も、位置で読めば両方残る。
+  @Test func readsTheRowsOfACursor() throws {
+    let cursor = "{ columnNames: ['a', 'a'], rowsRead: 2 ** 40, rowsWritten: 1, raw: () => ({ toArray: () => [[1, 'x'], [null, new Uint8Array([1]).buffer]] }) }"
+    let object = evaluate("{ log: [], sql: { exec(...values) { this.sent = values; return \(cursor); } } }")
+    let result = try DurableObjectStorage(object: object, transact: JSObject()).run("SELECT \(1), \("b")")
+    #expect(result.rows.map(\.values) == [[1, "x"], [nil, .blob([1])]])
+    // D1 の行と同じく、名前で読むと最後の列になる。
+    #expect(result.rows[0]["a"] == "x")
+    #expect(result.rowsRead == 1 << 40)
+    #expect(object.sql.object!.sent.object![0].string == "SELECT ?, ?")
+    #expect(object.sql.object!.sent.object![2].string == "b")
+    #expect(throws: WorkersError.unexpectedValue("storage.sql")) {
+      try DurableObjectStorage(object: JSObject(), transact: JSObject()).run("SELECT 1")
+    }
+  }
+
+  @Test func refusesAnIDThatIsNotAsDocumented() {
+    let namespace = DurableObjectNamespace(object: evaluate("{ idFromName: () => null, newUniqueId: () => ({ toString: () => 1 }) }"))
+    #expect(throws: WorkersError.unexpectedValue("idFromName")) { _ = try namespace.id(named: "a") }
+    #expect(throws: WorkersError.unexpectedValue("DurableObjectId")) { _ = try namespace.newUniqueID() }
   }
 }
 

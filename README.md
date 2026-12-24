@@ -174,19 +174,25 @@ The range and the condition can also be headers of a request. To serve files to 
 final class Counter: DurableObject {
   let storage: DurableObjectStorage
 
-  init(storage: DurableObjectStorage, env: Env) { self.storage = storage }
+  init(state: DurableObjectState, env: Env) { storage = state.storage }
+
+  func prepare() async throws {
+    try storage.run("CREATE TABLE IF NOT EXISTS hits (path TEXT PRIMARY KEY, count INTEGER NOT NULL)")
+  }
 
   func fetch(_ request: Request) async throws -> Response {
-    let next = (try storage.json("count").flatMap { Int($0) } ?? 0) + 1
-    try storage.putJSON("count", "\(next)")
-    return Response("\(next)")
+    let path = request.path
+    let rows = try storage.run("INSERT INTO hits VALUES (\(path), 1) ON CONFLICT DO UPDATE SET count = count + 1 RETURNING count").rows
+    return Response("\(try rows[0].integer("count") ?? 0)")
   }
 }
 ```
 
 List the class in your Worker with `static var durableObjects: [String: any DurableObject.Type] { ["Counter": Counter.self] }`, export it from `worker/index.js` as the [example](Examples/Basic/worker/index.js) does, and add it to `wrangler.jsonc`. Then call it with `env.durableObjects(.counters).object(named: "a").fetch(request)`.
 
-Values are stored as JavaScript values, so a class written in JavaScript and one written in Swift can read the same storage.
+`run` takes the same statements as D1 and binds what you interpolate. It does not suspend, so no other request can come in between. `storage.json` and `putJSON` store single values without a table. `prepare` runs before the first request, and is the place to create tables.
+
+Those values are stored as JavaScript values, so a class written in JavaScript and one written in Swift can read the same storage.
 
 ## Names of bindings
 
@@ -204,7 +210,7 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 ## Limits
 
 - Bodies are read into memory, except the response of `Fetcher.open`, which arrives before its body. There is no streaming and no WebSocket. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off.
-- Durable Objects have no SQL and no RPC methods. Call them with `fetch`.
+- Durable Objects have no RPC methods. Call them with `fetch`.
 - R2 has no multipart uploads, checksums, storage classes or customer keys (SSE-C).
 - `Response` cannot send a body that is already compressed. The runtime compresses it again.
 - Email handlers are not wrapped yet.

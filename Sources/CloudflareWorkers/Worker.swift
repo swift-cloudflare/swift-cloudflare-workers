@@ -124,14 +124,13 @@ extension Worker {
     handlers["durableObject"] = .object(
       JSClosure { arguments in
         guard arguments.count >= 4, let name = arguments[0].string, let type = durableObjects[name],
-          let storage = arguments[1].object?["storage"].object, let env = arguments[2].object,
-          let transact = arguments[3].function
+          let context = arguments[1].object, let env = arguments[2].object, let transact = arguments[3].function,
+          let state = try? DurableObjectState(object: context, transact: transact)
         else {
           Console.error("No Durable Object named \(arguments.first?.string ?? "")")
           return .undefined
         }
-        let instance = type.init(storage: DurableObjectStorage(object: storage, transact: transact), env: Env(object: env))
-        return .object(CloudflareWorkers.handlers(for: instance, named: name))
+        return .object(start(type.init(state: state, env: Env(object: env)), state: context, named: name).jsObject)
       })
     return handlers
   }

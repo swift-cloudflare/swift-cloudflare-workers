@@ -103,7 +103,7 @@ extension Array: SQLValueConvertible where Element == UInt8 {
 /// A value in a database. JavaScript has one type of number, so a whole `REAL` is read as `integer`.
 public enum SQLValue: Sendable, Equatable {
   case null
-  /// D1 passes integers as JavaScript numbers. Binding one beyond ±(2^53 - 1) throws, because it would change.
+  /// Integers are passed as JavaScript numbers. Binding one beyond ±(2^53 - 1) throws, because it would change.
   ///
   /// SQLite receives a `REAL`. An `INTEGER` column stores it as an integer, but `?1 / 2` or a `TEXT` column needs
   /// `CAST(?1 AS INTEGER)`.
@@ -154,7 +154,8 @@ extension SQLValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, Exp
   public init(nilLiteral: ()) { self = .null }
 }
 
-/// A row, read by the name of the column. If two columns have the same name, only the last one is kept.
+/// A row, read by the name of the column. If two columns have the same name, this reads the last one. The other one is only
+/// in `values`, and D1 leaves it out there too.
 ///
 /// The methods return `nil` for `NULL`. They throw `unexpectedValue` if there is no such column, or if it holds another
 /// type.
@@ -163,7 +164,7 @@ public struct SQLRow: Sendable, Equatable {
   public let values: [SQLValue]
 
   public subscript(column: String) -> SQLValue? {
-    columns.firstIndex(of: column).map { values[$0] }
+    columns.lastIndex(of: column).map { values[$0] }
   }
 
   public func text(_ column: String) throws(WorkersError) -> String? {
