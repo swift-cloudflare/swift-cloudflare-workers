@@ -68,11 +68,19 @@ struct Working: Worker {
     }
   }
 
-  // 解放した関数は、呼んでも何もしない。
-  @Test func freesTheStep() async throws {
+  // Swift のメモリーの大きさは GC に見えないので、終わったステップの値は GC を待たずに手放す。
+  @Test func letsGoOfAFinishedStep() async throws {
     let step = evaluate("{ async do(name, config, body) { this.body = body; return body(); } }")
-    #expect(try await WorkflowStep(object: step).run("a") { "値" } == "値")
-    #expect(step.body!().isUndefined)
+    weak var held: Held?
+    func run() async throws -> String {
+      let value = Held()
+      held = value
+      return try await WorkflowStep(object: step).run("a") { value.text }
+    }
+    #expect(try await run() == "値")
+    #expect(held == nil)
+    // 終わった後に呼ばれても、もう一度は動かさない。
+    await #expect(throws: WorkersError.self) { _ = try await step.callAsync("body") }
   }
 
   @Test func controlsAnInstance() async throws {
@@ -88,4 +96,8 @@ struct Working: Worker {
     #expect(created.object.paused.boolean == true)
     await #expect(throws: WorkersError.javaScript(name: "Error", message: "none")) { _ = try await flow.instance("x") }
   }
+}
+
+private final class Held {
+  let text = "値"
 }

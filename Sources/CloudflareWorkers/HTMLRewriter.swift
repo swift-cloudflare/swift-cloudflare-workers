@@ -71,7 +71,7 @@ public struct HTMLRewriter {
 }
 
 private func handler(_ name: String, _ handle: @escaping (JSObject) async throws -> Void) -> JSObject {
-  Callback.async { arguments throws(JSException) -> JSValue in
+  JSClosure.async { arguments throws(JSException) -> JSValue in
     do {
       guard let token = arguments.first?.object else { throw WorkersError.unexpectedValue(name) }
       try await handle(token)

@@ -28,7 +28,8 @@ let package = Package(
     )
   ],
   dependencies: [
-    // 0.65.0 cuts strings at the first NUL. A tagged version of this package needs the release after it.
+    // Needs f7c0c232 or later: 0.65.0 cuts strings at the first NUL and never frees a `JSClosure`. A tagged version of this
+    // package needs the release after it.
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
     .package(url: "https://github.com/pointfreeco/swift-structured-queries.git", from: "0.39.2"),

@@ -118,18 +118,15 @@ public struct DurableObjectState {
 extension JSObject {
   /// Runs `operation` in `blockConcurrencyWhile` of the state of a Durable Object.
   fileprivate func blockConcurrency(_ name: String, _ operation: @escaping () async throws -> Void) async throws(WorkersError) {
-    let callback = Callback { _ in
-      Callback.promise { () throws(JSException) in
-        do {
-          try await operation()
-        } catch {
-          throw report(error, event: name)
-        }
-        return .undefined
+    let closure = JSOneshotClosure.async { _ throws(JSException) -> JSValue in
+      do {
+        try await operation()
+      } catch {
+        throw report(error, event: name)
       }
+      return .undefined
     }
-    defer { callback.release() }
-    _ = try await callAsync("blockConcurrencyWhile", [callback.function])
+    _ = try await callAsync("blockConcurrencyWhile", [closure])
   }
 }
 
@@ -149,7 +146,7 @@ func start(_ instance: any DurableObject, state: JSObject, named name: String) -
 func handlers(for instance: any DurableObject, named name: String) -> JSObject {
   let handlers = JSObject()
   handlers["fetch"] = .object(
-    Callback.async { arguments throws(JSException) -> JSValue in
+    JSClosure.async { arguments throws(JSException) -> JSValue in
       do {
         guard let object = arguments.first?.object else { throw WorkersError.unexpectedValue("fetch") }
         var request = Request(head: try Request.head(of: object))
@@ -164,7 +161,7 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
       }
     })
   handlers["rpc"] = .object(
-    Callback.async { arguments throws(JSException) -> JSValue in
+    JSClosure.async { arguments throws(JSException) -> JSValue in
       do {
         guard arguments.count >= 2 else { throw WorkersError.unexpectedValue("rpc") }
         return try await instance.rpc(RPCCall(entrypoint: .string(name), method: arguments[0], arguments: arguments[1])).javaScriptValue()
@@ -183,7 +180,7 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
     try await instance.webSocketError(socket, WorkersError(arguments[1]))
   }
   handlers["alarm"] = .object(
-    Callback.async { arguments throws(JSException) -> JSValue in
+    JSClosure.async { arguments throws(JSException) -> JSValue in
       do {
         try await instance.alarm(AlarmEvent(arguments.first?.object))
       } catch {
@@ -196,7 +193,7 @@ func handlers(for instance: any DurableObject, named name: String) -> JSObject {
 
 private func webSocketHandler(_ name: String, _ handle: @escaping (WebSocket, [JSValue]) async throws -> Void) -> JSValue {
   .object(
-    Callback.async { arguments throws(JSException) -> JSValue in
+    JSClosure.async { arguments throws(JSException) -> JSValue in
       do {
         guard arguments.count >= 2, let socket = arguments[0].object else { throw WorkersError.unexpectedValue(name) }
         try await handle(WebSocket(socket), arguments)

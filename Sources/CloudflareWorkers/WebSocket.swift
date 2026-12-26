@@ -188,7 +188,7 @@ public final class WebSocketMessages: AsyncSequence {
   }
 
   private func listen(_ socket: JSObject, _ name: String, _ handle: @escaping (WebSocketMessages, JSObject) -> Void) throws(WorkersError) {
-    let listener = Callback.collected { arguments in
+    let listener = JSClosure { arguments in
       guard let event = arguments.first?.object, !self.hasEnded else { return .undefined }
       handle(self, event)
       let waiting = self.waiting
