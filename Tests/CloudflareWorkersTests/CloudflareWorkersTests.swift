@@ -379,4 +379,10 @@ func batch(_ bodies: String) -> JSObject {
     _ = try await deliver(Recorder(), "scheduled", evaluate(#"{ cron: "*/5 * * * *", scheduledTime: 1700000000000 }"#), env: env)
     #expect(try await Env(object: env).kv("KV").get("*/5 * * * *") == "1700000000000")
   }
+
+  // 0.8.0 までの index.js は version を持たない。
+  @Test(arguments: [("({ version: 1 })", true), ("({ version: 2 })", false), ("({ connect() {} })", false), ("undefined", false)])
+  func checksTheVersionOfTheJavaScript(_ runtime: String, fits: Bool) {
+    #expect(fitsRuntime(JSObject.global.eval!(runtime)) == fits)
+  }
 }

@@ -108,7 +108,7 @@ guard request.headers[.origin] == "https://example.com" else { return Response("
 
 A client can send messages of up to 32 MiB faster than you read them. More than 32 MiB that wait close the connection. Change it with `accept(unreadLimit:)`.
 
-The properties of the object are gone after it slept. Keep what belongs to a connection with `socket.putAttachment(json)`, and the rest in the storage. Your `worker/index.js` must be the new one from the example.
+The properties of the object are gone after it slept. Keep what belongs to a connection with `socket.putAttachment(json)`, and the rest in the storage.
 
 ## TCP
 
@@ -118,7 +118,7 @@ try await socket.write("/\r\n")
 return Response(stream: try await socket.stream())
 ```
 
-`read` gives the bytes that have arrived, which can be a part of a message or several. Use `security: .tls` for an encrypted connection, or `.startTLS` and `startTLS()` to encrypt it later. Your `worker/index.js` must be the new one from the example.
+`read` gives the bytes that have arrived, which can be a part of a message or several. Use `security: .tls` for an encrypted connection, or `.startTLS` and `startTLS()` to encrypt it later.
 
 Never connect to a host that a user names, unless it is in a list of the hosts you allow. Before `startTLS()`, check that nothing follows the answer of the server in what you read. What was read before the encryption can come from an attacker.
 
@@ -136,7 +136,7 @@ return try HTMLRewriter()
 
 ## Queues and cron
 
-Add `queue` or `scheduled` to your Worker. Both are optional. If your `worker/index.js` comes from 0.8.0 or earlier, copy the new one from the example, because the old one does not forward every event.
+Add `queue` or `scheduled` to your Worker. Both are optional.
 
 ```swift
 func queue(_ batch: MessageBatch, env: Env, context: ExecutionContext) async throws {
@@ -307,7 +307,7 @@ let sum = try await env.service("CALCULATOR").call("add", 1, 2)
 let count = try await env.durableObjects(.counters).object(named: "a").call("add", ["amount": 5])
 ```
 
-To expose methods, copy the new `worker/index.js` from the example and name them there. Only those can be called:
+To expose methods, name them in `worker/index.js`. Only those can be called:
 
 ```js
 export const Calculator = entrypoint("Calculator", ["add"]);
@@ -375,15 +375,28 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## When Swift stops
 
-An index out of range, an integer that overflows or a `fatalError` stops the WebAssembly instance, and it cannot run again. A JavaScript error does the same if you call JavaScriptKit yourself without `throws`. `worker/index.js` then writes the error to the log and ends the isolate, so that the next request starts in a new one. The other requests that the isolate was working on fail too, so throw an error for what a request can cause. With Embedded Swift the log shows where it stopped only as `RuntimeError`, without the message.
-
-If your `worker/index.js` comes from 0.8.0 or earlier, copy the new one from the example and keep your own `export` lines. With the old one, the isolate answers every later request with status 500. The new one needs wrangler 4.87.0 or later.
+An index out of range, an integer that overflows or a `fatalError` stops the WebAssembly instance, and it cannot run again. A JavaScript error does the same if you call JavaScriptKit yourself without `throws`. `worker.js` then writes the error to the log and ends the isolate, so that the next request starts in a new one. The other requests that the isolate was working on fail too, so throw an error for what a request can cause. With Embedded Swift the log shows where it stopped only as `RuntimeError`, without the message.
 
 `wrangler dev` starts its runtime again after this, and requests fail until it is back. A workflow that stopped this way stays `running` there.
 
 ## Setup
 
-[`Examples/Basic`](Examples/Basic) is a complete project. Copy `build.sh`, `worker/index.js`, `wrangler.jsonc` and `package.json` from it. `compatibility_date` must be 2025-05-05 or later, because JavaScriptKit needs `FinalizationRegistry`. Turn on this setting in your target, because `Env` must stay on the caller's side of an `async` call:
+[`Examples/Basic`](Examples/Basic) is a complete project. Copy `build.sh`, `worker/index.js`, `wrangler.jsonc` and `package.json` from it. Your package must depend on JavaScriptKit itself too, because `build.sh` uses its plugin:
+
+```swift
+.package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
+```
+
+In `build.sh`, set `PRODUCT` to the name of your executable target. In `worker/index.js`, export your own classes, or none:
+
+```js
+import { durableObject, entrypoint, workflow } from "./generated/worker.js";
+
+export { default } from "./generated/worker.js";
+export const Counter = durableObject("Counter");
+```
+
+`npm run build` writes `worker/generated`: your module, and the JavaScript of this library from the same version as its Swift code. Do not edit or commit it. It needs wrangler 4.87.0 or later. `compatibility_date` must be 2025-05-05 or later, because JavaScriptKit needs `FinalizationRegistry`. Turn on this setting in your target, because `Env` must stay on the caller's side of an `async` call:
 
 ```swift
 swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
@@ -397,13 +410,19 @@ swift package update JavaScriptKit
 
 The example is about 5.6 MB, or 0.8 MB with Embedded Swift. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
 
+## Updating
+
+Raise the version of the package and build again. The JavaScript in `worker/generated` changes with it.
+
+A project from 0.8.0 or earlier has that JavaScript in its own `worker/index.js`, which no longer works: every request fails, and the log says that the JavaScript does not fit. Change it once:
+
+1. Replace `build.sh` with the one from the [example](Examples/Basic/build.sh), and set `PRODUCT` to the name of your target.
+2. Replace `worker/index.js` as shown in [Setup](#setup), and keep your own `export const` lines.
+3. Update wrangler to 4.87.0 or later.
+
 ## Embedded Swift
 
-Embedded Swift makes the module much smaller, and the API is the same. It needs a commit of JavaScriptKit after 0.65.0, so depend on its `main` branch until the next release:
-
-```swift
-.package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main")
-```
+Embedded Swift makes the module much smaller, and the API is the same.
 
 Link the Unicode tables with `linkerSettings: [.linkedLibrary("swiftUnicodeDataTables")]`, and build with `--swift-sdk swift-6.4.4-RELEASE_wasm-embedded`. The example does both when you run `SWIFT_SDK=swift-6.4.4-RELEASE_wasm-embedded npm run build`.
 

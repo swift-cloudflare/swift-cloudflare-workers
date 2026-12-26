@@ -138,6 +138,12 @@ extension Worker {
   }
 
   public static func main() {
+    guard fitsRuntime(JSObject.global["__swiftRuntime"]) else {
+      // Embedded Swift does not print the message of `fatalError`.
+      Console.error(
+        "The JavaScript in worker/ does not fit this version of swift-cloudflare-workers. See \"Updating\" in its README.")
+      fatalError()
+    }
     JavaScriptEventLoop.installGlobalExecutor()
     JSObject.global["__swiftWorker"] = .object(handlers(for: Self()))
   }
@@ -254,6 +260,9 @@ extension Worker {
     return handlers
   }
 }
+
+/// Whether `worker.js` has the version that this code was written for.
+func fitsRuntime(_ runtime: JSValue) -> Bool { runtime.object?["version"].number == 1 }
 
 private func unpack(_ arguments: [JSValue], event: String) throws(WorkersError) -> (JSObject, Env, ExecutionContext) {
   guard arguments.count >= 3, let subject = arguments[0].object, let env = arguments[1].object,
