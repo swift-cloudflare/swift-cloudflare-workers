@@ -2,8 +2,6 @@ import JavaScriptEventLoop
 import JavaScriptKit
 
 /// A TCP connection to a server. Valid only while the request that opened it is being handled.
-///
-/// Needs the `worker/index.js` of the example, which gives this library the `connect` function of the runtime.
 public final class TCPSocket {
   let object: JSObject
   private let reader: Reader
@@ -31,7 +29,7 @@ public final class TCPSocket {
     host: String, port: Int, security: Security = .off, allowsHalfOpen: Bool = false
   ) throws(WorkersError) -> TCPSocket {
     guard let runtime = JSObject.global["__swiftRuntime"].object, runtime["connect"].function != nil else {
-      throw .unexpectedValue("connect of worker/index.js")
+      throw .unexpectedValue("connect of worker.js")
     }
     let address = makeObject(["hostname": host, "port": port])
     let options = makeObject(["secureTransport": security.rawValue, "allowHalfOpen": allowsHalfOpen])

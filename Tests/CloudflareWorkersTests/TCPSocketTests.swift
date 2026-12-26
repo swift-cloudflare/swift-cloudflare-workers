@@ -22,7 +22,7 @@ private let socket = """
 @Suite(.serialized) struct TCPSockets {
   @Test func readsAndWrites() async throws {
     JSObject.global["__swiftRuntime"] = .undefined
-    #expect(throws: WorkersError.unexpectedValue("connect of worker/index.js")) { _ = try TCPSocket.connect(host: "a", port: 1) }
+    #expect(throws: WorkersError.unexpectedValue("connect of worker.js")) { _ = try TCPSocket.connect(host: "a", port: 1) }
     let runtime = evaluate(socket)
     JSObject.global["__swiftRuntime"] = .object(runtime)
     #expect(throws: WorkersError.javaScript(name: "TypeError", message: "port")) { _ = try TCPSocket.connect(host: "a", port: 0) }

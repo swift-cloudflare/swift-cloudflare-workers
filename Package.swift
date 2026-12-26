@@ -20,6 +20,7 @@ let package = Package(
   products: [
     .library(name: "CloudflareWorkers", targets: ["CloudflareWorkers"]),
     .library(name: "CloudflareWorkersStructuredQueries", targets: ["CloudflareWorkersStructuredQueries"]),
+    .plugin(name: "CloudflareWorker", targets: ["CloudflareWorker"]),
   ],
   traits: [
     .trait(
@@ -54,6 +55,14 @@ let package = Package(
           name: "StructuredQueriesCore", package: "swift-structured-queries", condition: .when(traits: ["StructuredQueries"])),
       ],
       swiftSettings: settings
+    ),
+    .plugin(
+      name: "CloudflareWorker",
+      capability: .command(
+        intent: .custom(verb: "cloudflare-worker", description: "Put a built Worker and its JavaScript into worker/generated"),
+        permissions: [.writeToPackageDirectory(reason: "Write the files that wrangler needs to worker/generated")]
+      ),
+      path: "Plugins/CloudflareWorker/Sources"
     ),
     .testTarget(
       name: "CloudflareWorkersStructuredQueriesTests",

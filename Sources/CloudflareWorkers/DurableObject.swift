@@ -75,10 +75,10 @@ extension DurableObject {
 
 /// A run of an alarm.
 public struct AlarmEvent: Sendable, Equatable {
-  /// How often this alarm has failed before. The runtime gives up after 6 retries. `nil` if `worker/index.js` does not pass
-  /// it on, as copies from 0.8.0 and earlier do not.
+  /// How often this alarm has failed before. The runtime gives up after 6 retries. `nil` if the runtime does
+  /// not tell.
   public let retryCount: Int?
-  /// When the run was due, in milliseconds since 1970. `nil` if `worker/index.js` does not pass it on.
+  /// When the run was due, in milliseconds since 1970. `nil` if the runtime does not tell.
   public let scheduledTimeMilliseconds: Int64?
 
   init(_ info: JSObject?) {
