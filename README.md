@@ -72,8 +72,6 @@ func fetch(_ request: Request, env: Env, context: ExecutionContext) async throws
 
 Read a stream with `for try await part in stream`, collect it with `stream.bytes(maximumSize:)`, or pass it on. What you pass on does not go through Swift. `Fetcher.open`, `Cache.open`, `KVNamespace.stream`, `R2Bucket.get`, `IncomingEmail` and `AI.stream` give streams, and `Response`, `Request`, KV and R2 take them. R2 must know the size before: `stream.withSize(size)`.
 
-Streams need `compatibility_date` 2024-12-16 or later. With an earlier one, a slow client does not slow down the writer, and memory fills up.
-
 If the closure of `ByteStream` throws, the status is already sent. The client sees that the body broke off.
 
 ## WebSockets
@@ -377,13 +375,19 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 
 ## Setup
 
-[`Examples/Basic`](Examples/Basic) is a complete project. Copy `build.sh`, `worker/index.js`, `wrangler.jsonc` and `package.json` from it, and turn on this setting in your target, because `Env` must stay on the caller's side of an `async` call:
+[`Examples/Basic`](Examples/Basic) is a complete project. Copy `build.sh`, `worker/index.js`, `wrangler.jsonc` and `package.json` from it. `compatibility_date` must be 2025-05-05 or later, because JavaScriptKit needs `FinalizationRegistry`. Turn on this setting in your target, because `Env` must stay on the caller's side of an `async` call:
 
 ```swift
 swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
 ```
 
-The example is about 5 MB, or 0.3 MB with Embedded Swift. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
+This package needs JavaScriptKit from commit `f7c0c232` or later. Older ones never free the Swift functions that JavaScript has called, so memory grows with each request. Nothing warns you when your `Package.resolved` holds an older one. Update it:
+
+```bash
+swift package update JavaScriptKit
+```
+
+The example is about 5.6 MB, or 0.8 MB with Embedded Swift. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
 
 ## Embedded Swift
 
@@ -394,6 +398,8 @@ Embedded Swift makes the module much smaller, and the API is the same. It needs 
 ```
 
 Link the Unicode tables with `linkerSettings: [.linkedLibrary("swiftUnicodeDataTables")]`, and build with `--swift-sdk swift-6.4.4-RELEASE_wasm-embedded`. The example does both when you run `SWIFT_SDK=swift-6.4.4-RELEASE_wasm-embedded npm run build`.
+
+Each call from JavaScript into Swift, and so each `await` of a binding, leaks about 100 bytes with Embedded Swift ([#84](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/84)). A million writes to a stream use up the 128 MB of a Worker, so build without it for long streams.
 
 Embedded Swift has no key paths, no `Codable` and no casts to protocols. The log shows `unknown error` for your own error types, so throw `DescribedError` where the text matters.
 

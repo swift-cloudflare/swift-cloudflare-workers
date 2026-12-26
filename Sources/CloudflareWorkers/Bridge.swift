@@ -37,9 +37,10 @@ extension JSObject {
       returned = try JSObject.global.Promise.object?.call("resolve", [returned]) ?? returned
     }
     guard let promise = JSPromise(from: returned) else { return returned }
-    switch await promise.outcome() {
-    case .fulfilled(let value): return value
-    case .rejected(let error): throw WorkersError(error)
+    do {
+      return try await promise.value()
+    } catch {
+      throw WorkersError(error.thrownValue)
     }
   }
 }

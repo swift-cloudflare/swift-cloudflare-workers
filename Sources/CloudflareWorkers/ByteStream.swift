@@ -6,8 +6,6 @@ import JavaScriptKit
 /// Use it once: read it with `for try await`, collect it with `bytes`, or pass it on, for example as `Response.stream`. A second
 /// use throws. It is valid only while its request is being handled.
 ///
-/// It needs `compatibility_date` 2024-12-16 or later. Before that, the runtime let `Writer.write` run ahead of a slow reader.
-///
 /// A part can end in the middle of a character, so do not make text of each part on its own.
 public struct ByteStream: AsyncSequence {
   public typealias Element = [UInt8]

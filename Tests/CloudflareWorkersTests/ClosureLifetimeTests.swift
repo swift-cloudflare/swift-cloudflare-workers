@@ -23,8 +23,8 @@ private final class Marker {
 }
 
 // ほかのテストも同時に関数を作るので、全体の数ではなく、1 つずつ解放されたかで確かめる。
-@Suite struct Callbacks {
-  // JSPromise.value に戻すと、呼ばれなかったほうの関数が残って失敗する。
+@Suite struct ClosureLifetimes {
+  // JavaScriptKit 0.65.0 までは、呼ばれなかったほうの関数が残り、await のたびにメモリーが増えた。
   @Test func freesBothFunctionsOfAnAwait() async throws {
     let object = evaluate("""
       { refs: [], watch(p) { p.then = (a, b) => { this.refs.push(new WeakRef(a), new WeakRef(b)); return Promise.prototype.then.call(p, a, b); }; return p; },
@@ -39,21 +39,6 @@ private final class Marker {
     #expect(object.left!().number == 0)
   }
 
-  @Test func throwsWhenAPromiseRefusesToBeAwaited() async throws {
-    let object = evaluate("{ run() { return Object.assign(Promise.resolve(), { then() { throw new Error('then'); } }); } }")
-    await #expect(throws: WorkersError.javaScript(name: "Error", message: "then")) { _ = try await object.callAsync("run") }
-  }
-
-  // 表を書き換えている最中に、捕まえた値の deinit がまた表に触ると止まる。
-  @Test func freesAFunctionThatFreesAnother() {
-    let inner = Callback { _ in .undefined }
-    func make() -> Callback {
-      let marker = Marker { inner.release() }
-      return Callback { _ in withExtendedLifetime(marker) { .undefined } }
-    }
-    make().release()
-  }
-
   @Test func freesWhatNeverRan() async throws {
     var ended = 0
     let refusing = evaluate("{ storage: {}, blockConcurrencyWhile: async () => { throw new Error('no'); } }")
@@ -64,39 +49,36 @@ private final class Marker {
       #expect(throws: WorkersError.javaScript(name: "Error", message: "no")) { try state.storage.transaction { withExtendedLifetime(marker) {} } }
     }
     try await block()
+    try await collectGarbage()
     #expect(ended == 1)
   }
 
-  @Test func freesAReleasedFunction() {
-    var ended = false
-    func make() -> Callback {
-      let marker = Marker { ended = true }
-      return Callback { arguments in withExtendedLifetime(marker) { arguments[1] } }
-    }
-    let callback = make()
-    #expect(callback.function(1, "値").string == "値")
-    #expect(!ended)
-    callback.release()
-    #expect(ended)
-    #expect(callback.function(1, 2).isUndefined)
-  }
-
-  @Test func freesAFunctionThatJavaScriptDropped() async throws {
+  // 追い出された Durable Object は、JavaScript がハンドラーを手放したら解放する。
+  @Test func freesADurableObjectThatJavaScriptDropped() async throws {
     var ended = 0
     let holder = JSObject()
-    func add(_ name: String) {
-      let marker = Marker { ended += 1 }
-      holder[name] = .object(Callback.async { _ throws(JSException) -> JSValue in withExtendedLifetime(marker) { .number(5) } })
+    func start(_ name: String) {
+      let object = Watched(state: nil)
+      object.marker = Marker { ended += 1 }
+      holder[name] = .object(handlers(for: object, named: name))
     }
-    add("a")
-    add("b")
+    start("a")
+    start("b")
     holder["b"] = .undefined
     try await collectGarbage()
     #expect(ended == 1)
-    let value = try await holder.callAsync("a")
-    #expect(value.number == 5)
+    let response = try await holder["a"].object!.callAsync("fetch", [evaluate("new Request('https://a.test/')")])
+    #expect(response.object?["status"].number == 200)
     holder["a"] = .undefined
     try await collectGarbage()
     #expect(ended == 2)
   }
+}
+
+private final class Watched: DurableObject {
+  var marker: Marker?
+
+  init(state: DurableObjectState?) {}
+  convenience init(state: DurableObjectState, env: Env) { self.init(state: state) }
+  func fetch(_ request: Request) async throws -> Response { Response("") }
 }

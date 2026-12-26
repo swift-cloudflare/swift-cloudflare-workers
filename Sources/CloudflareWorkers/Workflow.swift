@@ -77,18 +77,21 @@ public struct WorkflowStep {
       makeObject(["limit": retries.limit, "delay": retries.delay.milliseconds, "backoff": retries.backoff.rawValue])
     }
     // Not a `JSOneshotClosure`, because a step that fails runs again.
-    let body = Callback { _ in
-      Callback.promise { () throws(JSException) in
-        do {
-          return .string(try await operation())
-        } catch {
-          return try fail(with: error, in: "step \(name)")
-        }
+    //
+    // The garbage collector frees it, but does not see how much `operation` holds in the memory of Swift. So let go of that as
+    // soon as the step is done.
+    var running: (() async throws -> String)? = operation
+    defer { running = nil }
+    let body = JSClosure.async { _ throws(JSException) -> JSValue in
+      do {
+        guard let running else { throw WorkersError.unexpectedValue(name) }
+        return .string(try await running())
+      } catch {
+        return try fail(with: error, in: "step \(name)")
       }
     }
-    defer { body.release() }
     let config = makeObject(["retries": limits, "timeout": timeout?.milliseconds])
-    guard let text = try await object.callRemote("do", [name, config, body.function]).string else { throw .unexpectedValue(name) }
+    guard let text = try await object.callRemote("do", [name, config, body]).string else { throw .unexpectedValue(name) }
     return text
   }
 

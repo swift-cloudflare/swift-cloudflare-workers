@@ -98,10 +98,7 @@ private func sendEmail(_ email: JSObject, with object: JSObject, _ method: Strin
   do {
     let returned = try function.throws(this: object, arguments: [email])
     guard let promise = JSPromise(from: returned) else { return returned }
-    switch await promise.outcome() {
-    case .fulfilled(let value): return value
-    case .rejected(let error): thrown = error
-    }
+    return try await promise.value()
   } catch {
     thrown = (error as? JSException)?.thrownValue ?? .undefined
   }
