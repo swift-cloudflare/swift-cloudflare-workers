@@ -10,6 +10,9 @@ struct Signup: Workflow {
     if event.payload == #""refuse""# {
       try await step.run("refuse") { throw NonRetryableError("refused") }
     }
+    if event.payload == #""trap""# {
+      try await step.run("trap") { fatalError("trapped in a workflow") }
+    }
     // The first try fails, and the second one finds the mark of the first.
     let cache = try env.kv(.cache)
     let key = "signup-\(event.instanceID)"

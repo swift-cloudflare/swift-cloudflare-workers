@@ -28,7 +28,8 @@ let package = Package(
     .executableTarget(
       name: "App",
       dependencies: [
-        .product(name: "CloudflareWorkers", package: "swift-cloudflare-workers")
+        .product(name: "CloudflareWorkers", package: "swift-cloudflare-workers"),
+        .product(name: "JavaScriptKit", package: "JavaScriptKit"),
       ],
       swiftSettings: settings,
       linkerSettings: isEmbedded ? [.linkedLibrary("swiftUnicodeDataTables")] : []

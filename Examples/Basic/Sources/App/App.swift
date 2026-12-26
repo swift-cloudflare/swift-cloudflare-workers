@@ -72,7 +72,7 @@ struct App: Worker {
       try await env.queue(.jobs).send(.text(request.text))
       return Response("queued", status: .accepted)
 
-    case (.get, "/count/socket"), (.post, "/count"), (.post, "/count/fail"), (.post, "/count/later"), (.get, "/count"):
+    case (.get, "/count/socket"), (.post, "/count"), (.post, "/count/fail"), (.post, "/count/later"), (.post, "/count/trap"), (.get, "/count"):
       let counter = try env.durableObjects(.counters).object(named: request.query("name") ?? "default")
       return try await counter.fetch(request)
 
@@ -246,6 +246,13 @@ struct App: Worker {
       } catch .javaScript(_, let message) {
         return Response(message)
       }
+
+    case (.get, "/isolate"):
+      return Response(isolateID)
+
+    case (.post, "/trap"):
+      try await trap(request.query("kind"), env: env)
+      return Response("not trapped")
 
     case (.get, "/fail"):
       throw NotAllowed()
