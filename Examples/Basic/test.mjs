@@ -338,6 +338,26 @@ try {
   const cron = await worker.fetch("/cdn-cgi/handler/scheduled?cron=*%2F5+*+*+*+*");
   assert.equal(cron.status, 200);
   assert.equal(await eventually("cron"), "*/5 * * * *");
+
+  // The local runtime ends with the isolate, so requests fail until wrangler has started it again.
+  const trapped = async (path, body) => {
+    const before = await (await worker.fetch("/isolate")).text();
+    const response = await worker.fetch(path, { method: "POST", body }).catch(() => undefined);
+    for (let i = 0; i < 60; i++) {
+      const next = await worker.fetch("/isolate").catch(() => undefined);
+      if (next?.ok && (await next.text()) !== before) return response?.status;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.fail(`${path} did not lead to a new isolate`);
+  };
+  for (const path of ["/trap", "/trap?kind=later", "/trap?kind=error", "/count/trap?name=trap"]) {
+    assert.notEqual(await trapped(path), 200, path);
+  }
+  assert.equal(await (await count("/count?name=trap")).text(), "1");
+  // Locally, the workflow that trapped stays "running", because its engine ends too. Others must still run.
+  await trapped("/signup?id=trap", "trap");
+  assert.equal((await worker.fetch("/signup?id=three", { method: "POST", body: "refuse" })).status, 202);
+  assert.match(await signup("three", "errored"), /^errored - .*refused/);
   console.log("ok");
 } finally {
   await worker.stop();

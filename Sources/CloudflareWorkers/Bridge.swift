@@ -47,7 +47,7 @@ extension JSObject {
 
 extension JSObject {
   /// Reads a property that the runtime can refuse. An error in a plain `object[name]` goes through the Swift code without
-  /// unwinding it, and the Worker answers no request after that.
+  /// unwinding it, which ends the isolate and every request in it.
   func property(_ name: String) throws(WorkersError) -> JSValue {
     guard let reflect = JSObject.global.Reflect.object else { throw .unexpectedValue("Reflect") }
     return try reflect.call("get", [self, name])

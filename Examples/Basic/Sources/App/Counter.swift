@@ -48,6 +48,8 @@ final class Counter: DurableObject {
         _ = try add(100)
         throw Refused()
       }
+    case (.post, "/count/trap"):
+      fatalError("trapped in a Durable Object")
     case (.get, "/count/storage"):
       return Response(try await checkStorage())
     default:

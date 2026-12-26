@@ -373,6 +373,14 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 
+## When Swift stops
+
+An index out of range, an integer that overflows or a `fatalError` stops the WebAssembly instance, and it cannot run again. A JavaScript error does the same if you call JavaScriptKit yourself without `throws`. `worker/index.js` then writes the error to the log and ends the isolate, so that the next request starts in a new one. The other requests that the isolate was working on fail too, so throw an error for what a request can cause. With Embedded Swift the log shows where it stopped only as `RuntimeError`, without the message.
+
+If your `worker/index.js` comes from 0.8.0 or earlier, copy the new one from the example and keep your own `export` lines. With the old one, the isolate answers every later request with status 500. The new one needs wrangler 4.87.0 or later.
+
+`wrangler dev` starts its runtime again after this, and requests fail until it is back. A workflow that stopped this way stays `running` there.
+
 ## Setup
 
 [`Examples/Basic`](Examples/Basic) is a complete project. Copy `build.sh`, `worker/index.js`, `wrangler.jsonc` and `package.json` from it. `compatibility_date` must be 2025-05-05 or later, because JavaScriptKit needs `FinalizationRegistry`. Turn on this setting in your target, because `Env` must stay on the caller's side of an `async` call:

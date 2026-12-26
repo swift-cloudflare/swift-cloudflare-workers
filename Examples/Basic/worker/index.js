@@ -1,4 +1,4 @@
-import { DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
+import { abortIsolate, DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
 import { connect } from "cloudflare:sockets";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./generated/instantiate.js";
@@ -6,20 +6,46 @@ import module from "./generated/App.wasm";
 
 globalThis.__swiftRuntime = { connect };
 
-let ready;
-
-function boot() {
-  ready ??= (async () => {
-    const wasi = new WASI([], [], [
-      new OpenFile(new File([])),
-      ConsoleStdout.lineBuffered(console.log),
-      ConsoleStdout.lineBuffered(console.error),
-    ]);
-    wasi.setInstance = (instance) => { wasi.inst = instance; };
-    await instantiate({ module, wasi });
-  })();
-  return ready;
+// An instance that trapped, or that a JavaScript error went through, never works again. This ends the isolate with it, so
+// that the next request starts in a new one. The other requests of the isolate fail too, but they would hang otherwise.
+function guard(instance, { _swift: swift }) {
+  const exports = { ...instance.exports };
+  for (const [name, value] of Object.entries(exports)) {
+    if (typeof value !== "function") continue;
+    exports[name] = (...values) => {
+      try {
+        return value(...values);
+      } catch (error) {
+        // JavaScriptKit leaves an `async` main with this one.
+        if (!(error instanceof swift.UnsafeEventLoopYield)) {
+          console.error(error);
+          abortIsolate("Swift stopped");
+        }
+        throw error;
+      }
+    };
+  }
+  return { exports };
 }
+
+// Runs `start` once, and again only if it failed.
+function once(start) {
+  let result;
+  return () => result ??= start().catch((error) => {
+    result = undefined;
+    throw error;
+  });
+}
+
+const boot = once(async () => {
+  const wasi = new WASI([], [], [
+    new OpenFile(new File([])),
+    ConsoleStdout.lineBuffered(console.log),
+    ConsoleStdout.lineBuffered(console.error),
+  ]);
+  wasi.setInstance = (instance) => { wasi.inst = instance; };
+  await instantiate({ module, wasi, instrumentInstance: guard });
+});
 
 async function handle(event, ...args) {
   await boot();
@@ -49,12 +75,10 @@ function entrypoint(name, methods) {
 function durableObject(name, methods = []) {
   const start = Symbol("start");
   const type = class extends DurableObject {
-    #instance;
-
-    [start]() {
-      this.#instance ??= boot().then(() => globalThis.__swiftWorker.durableObject(name, this.ctx, this.env, transact));
-      return this.#instance;
-    }
+    [start] = once(async () => {
+      await boot();
+      return globalThis.__swiftWorker.durableObject(name, this.ctx, this.env, transact);
+    });
 
     async fetch(request) {
       return (await this[start]()).fetch(request);
