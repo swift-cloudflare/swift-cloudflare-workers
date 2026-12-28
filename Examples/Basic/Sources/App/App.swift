@@ -31,6 +31,18 @@ struct App: Worker {
     case (.get, "/kv/metadata"):
       return Response(try await checkKV(env.kv(.cache)))
 
+    case (.post, "/compressed"), (.post, "/stream/compressed"):
+      // The body is compressed by `test.mjs`.
+      var response = Response(headers: [.contentEncoding: request.query("encoding") ?? ""], body: request.body)
+      if let source = request.stream {
+        response.stream = try ByteStream { writer in
+          for try await part in source { try await writer.write(part) }
+        }
+      }
+      response.isBodyEncoded = true
+      response.headers[HTTPField.Name("X-Client-Accepts")!] = request.cf?.clientAcceptEncoding
+      return response
+
     case (.post, "/echo"):
       return Response(headers: request.headers, body: request.body)
 

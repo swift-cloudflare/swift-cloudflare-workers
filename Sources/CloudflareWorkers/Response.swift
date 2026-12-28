@@ -8,6 +8,12 @@ public struct Response: Sendable {
   public var body: [UInt8]
   /// The body in parts, which is sent instead of `body`.
   public var stream: ByteStream?
+  /// Whether the body is already in the form that its `Content-Encoding` names. It must have that header. The default is `false`:
+  /// for `gzip` and `br`, the runtime then compresses the body to match the header.
+  ///
+  /// Send such a body only to a client that accepts it, by `CloudflareProperties.clientAcceptEncoding`. The runtime can give it
+  /// back from `Cache` still compressed, so store the original there, without `Content-Encoding`.
+  public var isBodyEncoded = false
   /// Goes to the client with status 101. See `webSocket(for:headers:_:)`.
   public var webSocket: WebSocket?
 
@@ -76,7 +82,10 @@ public struct Response: Sendable {
     let content: JSValue =
       if !allowsBody { .null } else if let stream { .object(stream.object) } else if !body.isEmpty { JSUint8Array(body).jsValue } else { .null }
     if !allowsBody { cancelStream() }
-    let options = makeObject(["status": status.code, "headers": headers.jsArray(), "webSocket": webSocket?.object])
+    let options = makeObject([
+      "status": status.code, "headers": headers.jsArray(), "webSocket": webSocket?.object,
+      "encodeBody": isBodyEncoded ? "manual" : nil,
+    ])
     do {
       return try JSObject.global.Response.function!.throws.new(content, options)
     } catch {

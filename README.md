@@ -76,6 +76,17 @@ Read a stream with `for try await part in stream`, collect it with `stream.bytes
 
 If the closure of `ByteStream` throws, the status is already sent. The client sees that the body broke off.
 
+## Compressed bodies
+
+The runtime compresses what you send, if the client allows it. To send a body that is compressed already, such as a file you compressed while building, say so:
+
+```swift
+var response = Response(headers: [.contentType: "text/html", .contentEncoding: "br", .vary: "Accept-Encoding"], body: page)
+response.isBodyEncoded = true
+```
+
+It needs both: without `isBodyEncoded` it is compressed twice, and without `Content-Encoding` the client cannot read it. Send it only to a client that accepts it, and the original otherwise. `request.cf?.clientAcceptEncoding` tells what the client accepts. The `Accept-Encoding` in `request.headers` does not, because Cloudflare always sets it to `br, gzip`.
+
 ## Forms
 
 ```swift
@@ -415,7 +426,6 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 - Images covers transformations, not the images that Cloudflare stores. Browser Run covers Quick Actions, not Puppeteer or sessions.
 - RPC carries data only: no functions, streams or objects with methods.
 - R2 has no checksums, storage classes or customer keys (SSE-C).
-- `Response` cannot send a body that is already compressed. The runtime compresses it again.
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 

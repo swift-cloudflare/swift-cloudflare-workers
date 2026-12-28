@@ -42,9 +42,11 @@ public struct HTMLRewriter {
 
   /// The response with the changed body, as a stream. The handlers run while the body is read. Use a rewriter once.
   ///
-  /// Throws for a page in UTF-16 or an encoding that the runtime does not know. An `ETag` stays as it was, so remove it if the
-  /// result differs from one visitor to another.
+  /// Throws for a page in UTF-16 or an encoding that the runtime does not know, and for one with `isBodyEncoded`. An `ETag`
+  /// stays as it was, so remove it if the result differs from one visitor to another.
   public func transform(_ response: Response) throws(WorkersError) -> Response {
+    // The runtime would pass it on unchanged, without calling a handler.
+    if response.isBodyEncoded { throw .javaScript(name: "TypeError", message: "HTMLRewriter cannot read an encoded body") }
     var response = response
     if response.stream == nil, response.body.isEmpty {
       // Without any body the runtime calls no handler, not even for the end.

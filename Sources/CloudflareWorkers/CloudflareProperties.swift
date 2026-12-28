@@ -23,6 +23,8 @@ public struct CloudflareProperties: Sendable, Equatable {
   public var asOrganization: String?
   /// Such as `HTTP/3`.
   public var httpProtocol: String?
+  /// The `Accept-Encoding` that the client sent. In `Request.headers` it is always the one of Cloudflare, `br, gzip`.
+  public var clientAcceptEncoding: String?
   /// Such as `TLSv1.3`.
   public var tlsVersion: String?
   /// From 1, surely a bot, to 99, surely a person. Only with Bot Management.
@@ -47,6 +49,7 @@ public struct CloudflareProperties: Sendable, Equatable {
     asn = object["asn"].integer
     asOrganization = object["asOrganization"].string
     httpProtocol = object["httpProtocol"].string
+    clientAcceptEncoding = object["clientAcceptEncoding"].string
     tlsVersion = object["tlsVersion"].string
     botScore = object["botManagement"].object?["score"].integer.flatMap { Int(exactly: $0) }
   }

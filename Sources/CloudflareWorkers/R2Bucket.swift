@@ -174,8 +174,8 @@ public struct R2HTTPMetadata: Sendable, Equatable {
   public var contentType: String?
   public var contentLanguage: String?
   public var contentDisposition: String?
-  /// Such as `gzip`, for a body that is already compressed. `Response` cannot send one, because the runtime compresses it
-  /// again.
+  /// Such as `gzip`, for a body that is already compressed. To send it, put this into the headers of the `Response` and set
+  /// `Response.isBodyEncoded`.
   public var contentEncoding: String?
   public var cacheControl: String?
   /// In milliseconds since 1970.
