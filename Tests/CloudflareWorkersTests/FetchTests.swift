@@ -41,8 +41,9 @@ struct Passing: Worker {
     let request = "Object.defineProperty(new Request('https://w.test/'), 'cf', { value: { city: '東京', botManagement: { score: 30 } } })"
     #expect(try await answer(request).text == "東京 30")
     #expect(try await answer("new Request('https://w.test/')").text == "- 0")
-    let properties = CloudflareProperties(evaluate("{ colo: 'NRT', latitude: '35.6', longitude: 'x', isEUCountry: '1', asn: 4294967295 }"))
+    let properties = CloudflareProperties(evaluate("{ colo: 'NRT', latitude: '35.6', longitude: 'x', isEUCountry: '1', asn: 4294967295, clientAcceptEncoding: 'zstd' }"))
     #expect(properties?.colo == "NRT")
+    #expect(properties?.clientAcceptEncoding == "zstd")
     #expect(properties?.latitude == 35.6)
     #expect(properties?.longitude == nil)
     #expect(properties?.isEUCountry == true)

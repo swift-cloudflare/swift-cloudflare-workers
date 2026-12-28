@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { createServer, get } from "node:http";
+import { createServer, get, request } from "node:http";
 import { createServer as createTCPServer } from "node:net";
-import { crc32, deflateSync } from "node:zlib";
+import { brotliCompressSync, crc32, deflateSync, gzipSync } from "node:zlib";
 import { unstable_dev } from "wrangler";
 
 let openGate;
@@ -95,6 +95,18 @@ try {
   const head = await new Promise((resolve, reject) => get(sized, (response) => resolve(response.resume().headers)).on("error", reject));
   assert.equal(head["content-length"], "9");
 
+  // `fetch` would undo the compression.
+  const compressed = (path, body, encoding) => new Promise((resolve, reject) => {
+    const options = { host: worker.address, port: worker.port, method: "POST", path: `${path}?encoding=${encoding}`, headers: { "Accept-Encoding": encoding, "Content-Length": body.length } };
+    request(options, (response) => {
+      const parts = [];
+      response.on("data", (part) => parts.push(part)).on("end", () => resolve([response.statusCode, response.headers["content-encoding"], response.headers["x-client-accepts"], Buffer.concat(parts)])).on("error", reject);
+    }).on("error", reject).end(body);
+  });
+  const original = Buffer.from("値".repeat(10_000));
+  for (const [encoding, body] of [["gzip", gzipSync(original)], ["br", brotliCompressSync(original)]]) {
+    for (const path of ["/compressed", "/stream/compressed"]) assert.deepEqual(await compressed(path, body, encoding), [200, encoding, encoding, body]);
+  }
   const page = await worker.fetch(`/page?name=%3Cx%3E&url=${encodeURIComponent(origin + "/page")}`);
   assert.equal(page.headers.get("content-type"), "text/html");
   assert.equal(

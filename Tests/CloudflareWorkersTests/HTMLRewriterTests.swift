@@ -68,4 +68,13 @@ private let rewriter = """
     await #expect(throws: WorkersError.self) { _ = try await response.stream?.bytes() }
     #expect(throws: WorkersError.javaScript(name: "TypeError", message: "selector")) { _ = try HTMLRewriter().onElement("!") { _ in } }
   }
+
+  // ランタイムは圧縮されたまま通し、ハンドラーを呼ばない。
+  @Test func refusesAnEncodedBody() throws {
+    var response = Response(headers: [.contentEncoding: "gzip"], body: [1])
+    response.isBodyEncoded = true
+    #expect(throws: WorkersError.javaScript(name: "TypeError", message: "HTMLRewriter cannot read an encoded body")) {
+      _ = try HTMLRewriter().transform(response)
+    }
+  }
 }
