@@ -394,6 +394,39 @@ try {
   assert.equal(cron.status, 200);
   assert.equal(await eventually("cron"), "*/5 * * * *");
 
+  // Wrangler records the traces of local requests.
+  const observability = (action, body) => worker.fetch(`/cdn-cgi/local/explorer/api/local/observability/${action}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}),
+  });
+  await observability("clear");
+  const answer = await (await worker.fetch(`/spans?url=${encodeURIComponent(origin + "/span")}`)).text();
+  assert.match(answer, /^inner( concurrent)?$/);
+  const last = answer.endsWith("concurrent") ? ["later2", "after a", "after b"] : ["later2"];
+  let spans = [];
+  for (let i = 0; i < 40 && !last.every((key) => spans.some((span) => span.name === key)); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const { result } = await (await observability("query", { sql: "SELECT span_id, parent_id, name, outcome, json(attributes) AS attributes FROM spans" })).json();
+    spans = result.rows.map(([id, parent, name, outcome, attributes]) => {
+      const values = JSON.parse(attributes);
+      return { id, parent, outcome, values, name: values["cloudflare.kv.query.keys"] ?? (values["url.full"] === `${origin}/span` ? "load" : name) };
+    });
+  }
+  const parents = spans.map((span) => `${span.name} < ${spans.find(({ id }) => id === span.parent)?.name}`).sort();
+  const expected = [
+    ...["after outer < GET", "after throws < GET", "handled < GET", "inner1 < inner", "inner2 < inner", "inner < outer"],
+    ...["later1 < starts", "later2 < starts", "outer1 < outer", "outer2 < outer", "outer < GET", "starts < GET"],
+    ...["throws1 < throws", "throws < GET"],
+  ];
+  if (last.length > 1) {
+    for (const name of ["a", "b"]) expected.push(`${name} < GET`, `${name}1 < ${name}`, `${name}2 < ${name}`, `${name}3 < ${name}`, `after ${name} < GET`);
+    expected.push("children < GET", "x < children", "y < children", "load < x", "load < x", "load < y", "load < y");
+  }
+  assert.deepEqual(parents.filter((line) => !line.startsWith("GET")), expected.sort());
+  const named = (name) => spans.find((span) => span.name === name);
+  assert.deepEqual(["outer", "throws", "handled"].map((name) => named(name).outcome), ["ok", "error", "error"]);
+  const { text, number, flag } = named("outer").values;
+  assert.deepEqual([text, number, flag], ["値", 1.5, true]);
+
   // The local runtime ends with the isolate, so requests fail until wrangler has started it again.
   const trapped = async (path, body) => {
     const before = await (await worker.fetch("/isolate")).text();

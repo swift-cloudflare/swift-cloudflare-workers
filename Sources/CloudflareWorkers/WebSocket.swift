@@ -266,7 +266,7 @@ extension Response {
     }
     let (client, server) = try WebSocket.pair()
     let messages = try server.accept()
-    _ = JSPromise.async { () throws(JSException) -> Void in
+    _ = JSPromise.background { () throws(JSException) -> Void in
       // The client can go on sending until it answers the end.
       defer { messages.discard() }
       do {

@@ -52,6 +52,7 @@ struct App: Worker {
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
 | `Console` | Workers Logs |
+| `Tracing.withSpan` | your own spans in the traces |
 
 `Request` and `Response` are `Sendable` values built on [swift-http-types](https://github.com/apple/swift-http-types), which this library re-exports. There are no macros and no Foundation.
 
@@ -434,6 +435,21 @@ Each method of `env` that returns a binding takes its own type of name, so the n
 let config = ConfigReader(provider: EnvironmentVariablesProvider(environmentVariables: env.variables))
 let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 ```
+
+## Traces
+
+```swift
+let answer = try await Tracing.withSpan("load profile") { span in
+  span.setAttribute("profile.source", "origin")
+  return try await Fetcher.global.fetch(upstream)
+}
+```
+
+With `"observability": { "traces": { "enabled": true } }` in `wrangler.jsonc`, the span appears in the trace of the request, and the `fetch` in it below. It ends when the closure returns or throws. Spans can contain each other and run at the same time. Attributes are stored with the trace, so leave out secrets and personal data. An error sets the status of the span, which the runtime sends to OpenTelemetry but does not show in the dashboard.
+
+With Embedded Swift, tasks that go on at the very same time can appear in each other's spans.
+
+A current `wrangler dev` records spans too, without that setting. They are listed at `/cdn-cgi/local/explorer` of the local server.
 
 ## Limits
 

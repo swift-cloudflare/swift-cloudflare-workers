@@ -74,7 +74,7 @@ public struct Response: Sendable {
   /// Lets the one who writes the stream end, when nobody will read it.
   private func cancelStream() {
     guard let stream else { return }
-    _ = JSPromise.async { () throws(JSException) -> Void in await stream.cancel() }
+    _ = JSPromise.background { () throws(JSException) -> Void in await stream.cancel() }
   }
 
   func validJSObject() throws(WorkersError) -> JSObject {

@@ -1,11 +1,33 @@
 import { abortIsolate, DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
+// Not by its name, because an older wrangler does not have `tracing` and would not start.
+import * as runtime from "cloudflare:workers";
 import { connect } from "cloudflare:sockets";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./instantiate.js";
 import module from "./App.wasm";
 
+const tracing = runtime.tracing?.withActiveSpan && {
+  startSpan: (name) => runtime.tracing.startSpan(name),
+  // A function that runs `run` while the span is active. The runtime refuses that if another request resumed the task. It has
+  // to run even so, or it would wait forever.
+  bind: (span, run) => () => {
+    let started = false;
+    try {
+      runtime.tracing.withActiveSpan(span, () => { started = true; run(); });
+    } catch (error) {
+      if (started) throw error;
+      run();
+    }
+  },
+  // A promise that goes on in the context in which it was made, not in that of the one who waits for it.
+  exit: () => {
+    let open, resume;
+    new Promise((resolve) => { open = resolve; }).then((nothing) => resume(nothing));
+    return Object.assign(new Promise(() => {}), { then(resolve) { resume = resolve; open(); return this; } });
+  },
+};
 // `version` is the one that `Worker.main` expects. Raise both when this file and the Swift code must change together.
-globalThis.__swiftRuntime = { version: 1, connect };
+globalThis.__swiftRuntime = { version: 1, connect, tracing };
 
 // An instance that trapped, or that a JavaScript error went through, never works again. This ends the isolate with it, so
 // that the next request starts in a new one. The other requests of the isolate fail too, but they would hang otherwise.
