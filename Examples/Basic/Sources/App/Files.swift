@@ -63,6 +63,25 @@ func checkR2(_ bucket: R2Bucket) async throws -> String {
   try await dropped.abort()
   lines.append("dropped \(try await bucket.head("dropped") == nil)")
 
+  let md5: [UInt8] = [0x5d, 0x41, 0x40, 0x2a, 0xbc, 0x4b, 0x2a, 0x76, 0xb9, 0x71, 0x9d, 0x91, 0x10, 0x17, 0xc5, 0x92]
+  let checked = try await bucket.put("checked", "hello", checksum: .md5(md5))
+  do {
+    try await bucket.put("checked", "other", checksum: .md5(md5))
+  } catch .javaScript(_, let message) {
+    let kept = try await bucket.get("checked")?.body() ?? []
+    lines.append("checksum \(checked.checksums.md5 == md5) \(message.hasSuffix("(10037)")) \(String(decoding: kept, as: UTF8.self))")
+  }
+
+  // A local bucket ignores the class and the key. This checks only that the runtime accepts them. A real key belongs in a
+  // secret, not in the code.
+  let encrypted = bucket.encrypted(with: try R2EncryptionKey(hex: String(repeating: "0a", count: 32)))
+  try await encrypted.put("locked", "hello", storageClass: .infrequentAccess)
+  let locked = try await encrypted.createMultipartUpload("locked/parts", storageClass: .standard)
+  try await locked.complete([locked.uploadPart(1, Array("hello".utf8))])
+  for name in ["locked", "locked/parts"] {
+    lines.append("\(name) \(String(decoding: try await encrypted.get(name)?.body() ?? [], as: UTF8.self))")
+  }
+
   try await bucket.delete("list/a")
   try await bucket.delete(["list/b", "list/c/1", "none"])
   try await bucket.delete([])

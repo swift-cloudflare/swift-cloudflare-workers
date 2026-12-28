@@ -359,6 +359,9 @@ try {
       "folders list/a,list/b list/c/ list/a",
       "parts true aend",
       "dropped true",
+      "checksum true true hello",
+      "locked hello",
+      "locked/parts hello",
       "deleted list/c/2",
     ].join("\n"),
   );

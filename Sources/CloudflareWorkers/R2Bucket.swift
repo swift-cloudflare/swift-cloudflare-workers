@@ -4,6 +4,24 @@ import JavaScriptKit
 /// An R2 bucket.
 public struct R2Bucket {
   let object: JSObject
+  private(set) var encryptionKey: R2EncryptionKey?
+
+  init(object: JSObject) { self.object = object }
+
+  /// The same bucket, with a key of your own (SSE-C). What you store through it is encrypted with the key, and what you read
+  /// through it is decrypted, also with uploads in parts.
+  ///
+  /// Objects that you store through the bucket without the key are not encrypted with it, and nothing tells you. So make this
+  /// one in a single place, and use only this one for them. The key protects the body. The name, the metadata, the size, the
+  /// etag and the checksums of an object can be read without it, and the last two can tell what a short body is.
+  ///
+  /// A local bucket ignores the key. To see that it is used, set `"remote": true` in the binding of a bucket for tests and look
+  /// at `R2Object.encryptionKeyMD5` of what `put` returns.
+  public func encrypted(with key: R2EncryptionKey) -> R2Bucket {
+    var bucket = self
+    bucket.encryptionKey = key
+    return bucket
+  }
 
   /// What is known about an object, without its body. `nil` if there is no such object.
   public func head(_ key: String) async throws(WorkersError) -> R2Object? {
@@ -28,21 +46,31 @@ public struct R2Bucket {
     try await get(key, range: range, condition: condition)
   }
 
+  /// Stores an object, in place of the one that is there.
+  ///
+  /// - Parameters:
+  ///   - checksum: R2 compares it with what arrives. If it differs, this stores nothing and throws `.javaScript` with a message
+  ///     that ends with `(10037)`.
+  ///   - storageClass: By default that of the bucket.
   @discardableResult
   public func put(
-    _ key: String, _ body: [UInt8], httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:]
+    _ key: String, _ body: [UInt8], httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    checksum: R2Checksum? = nil, storageClass: R2StorageClass? = nil
   ) async throws(WorkersError) -> R2Object {
-    guard let object = try await put(key, JSUint8Array(body).jsValue, httpMetadata, customMetadata, nil) else {
-      throw .unexpectedValue("put")
-    }
+    let options = R2StoreOptions(
+      httpMetadata: httpMetadata, customMetadata: customMetadata, checksum: checksum, storageClass: storageClass)
+    guard let object = try await put(key, JSUint8Array(body).jsValue, options) else { throw .unexpectedValue("put") }
     return object
   }
 
   @discardableResult
   public func put(
-    _ key: String, _ text: String, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:]
+    _ key: String, _ text: String, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    checksum: R2Checksum? = nil, storageClass: R2StorageClass? = nil
   ) async throws(WorkersError) -> R2Object {
-    guard let object = try await put(key, text.jsValue, httpMetadata, customMetadata, nil) else { throw .unexpectedValue("put") }
+    let options = R2StoreOptions(
+      httpMetadata: httpMetadata, customMetadata: customMetadata, checksum: checksum, storageClass: storageClass)
+    guard let object = try await put(key, text.jsValue, options) else { throw .unexpectedValue("put") }
     return object
   }
 
@@ -50,34 +78,49 @@ public struct R2Bucket {
   /// request or a response that has a `Content-Length` and is not compressed.
   @discardableResult
   public func put(
-    _ key: String, _ stream: ByteStream, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:]
+    _ key: String, _ stream: ByteStream, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    checksum: R2Checksum? = nil, storageClass: R2StorageClass? = nil
   ) async throws(WorkersError) -> R2Object {
-    guard let object = try await put(key, stream.object.jsValue, httpMetadata, customMetadata, nil) else { throw .unexpectedValue("put") }
+    let options = R2StoreOptions(
+      httpMetadata: httpMetadata, customMetadata: customMetadata, checksum: checksum, storageClass: storageClass)
+    guard let object = try await put(key, stream.object.jsValue, options) else { throw .unexpectedValue("put") }
     return object
   }
 
   /// Stores the object only if the one that is there now meets the condition. Returns `nil` if it does not.
   public func put(
     _ key: String, _ stream: ByteStream, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    checksum: R2Checksum? = nil, storageClass: R2StorageClass? = nil,
     onlyIf condition: R2Condition
   ) async throws(WorkersError) -> R2Object? {
-    try await put(key, stream.object.jsValue, httpMetadata, customMetadata, condition)
+    let options = R2StoreOptions(
+      httpMetadata: httpMetadata, customMetadata: customMetadata, checksum: checksum, storageClass: storageClass,
+      condition: condition)
+    return try await put(key, stream.object.jsValue, options)
   }
 
   /// Stores the object only if the one that is there now meets the condition. Returns `nil` if it does not.
   public func put(
     _ key: String, _ body: [UInt8], httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    checksum: R2Checksum? = nil, storageClass: R2StorageClass? = nil,
     onlyIf condition: R2Condition
   ) async throws(WorkersError) -> R2Object? {
-    try await put(key, JSUint8Array(body).jsValue, httpMetadata, customMetadata, condition)
+    let options = R2StoreOptions(
+      httpMetadata: httpMetadata, customMetadata: customMetadata, checksum: checksum, storageClass: storageClass,
+      condition: condition)
+    return try await put(key, JSUint8Array(body).jsValue, options)
   }
 
   /// Stores the object only if the one that is there now meets the condition. Returns `nil` if it does not.
   public func put(
     _ key: String, _ text: String, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    checksum: R2Checksum? = nil, storageClass: R2StorageClass? = nil,
     onlyIf condition: R2Condition
   ) async throws(WorkersError) -> R2Object? {
-    try await put(key, text.jsValue, httpMetadata, customMetadata, condition)
+    let options = R2StoreOptions(
+      httpMetadata: httpMetadata, customMetadata: customMetadata, checksum: checksum, storageClass: storageClass,
+      condition: condition)
+    return try await put(key, text.jsValue, options)
   }
 
   /// Does nothing if there is no such object.
@@ -118,19 +161,25 @@ public struct R2Bucket {
 
   /// Starts to store an object in parts, for one that does not fit into memory. It appears in the bucket on `complete`.
   public func createMultipartUpload(
-    _ key: String, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:]
+    _ key: String, httpMetadata: R2HTTPMetadata = R2HTTPMetadata(), customMetadata: [String: String] = [:],
+    storageClass: R2StorageClass? = nil
   ) async throws(WorkersError) -> R2MultipartUpload {
-    let options = makeObject(["httpMetadata": httpMetadata.jsObject(), "customMetadata": try jsObject(customMetadata)])
-    return try R2MultipartUpload(try await object.callAsync("createMultipartUpload", [key, options]))
+    let options = R2StoreOptions(httpMetadata: httpMetadata, customMetadata: customMetadata, storageClass: storageClass)
+    let upload = try await object.callAsync("createMultipartUpload", [key, try options.jsObject(encryptionKey: encryptionKey)])
+    return try R2MultipartUpload(upload, encryptionKey: encryptionKey)
   }
 
   /// Goes on with an upload in another request. It is not checked here whether the upload exists.
+  ///
+  /// If it began in a bucket from `encrypted(with:)`, resume it there, with the same key.
   public func resumeMultipartUpload(_ key: String, id: String) throws(WorkersError) -> R2MultipartUpload {
-    try R2MultipartUpload(try object.call("resumeMultipartUpload", [key, id]))
+    try R2MultipartUpload(try object.call("resumeMultipartUpload", [key, id]), encryptionKey: encryptionKey)
   }
 
   private func get(_ key: String, range: R2Range?, condition: R2Condition?) async throws(WorkersError) -> R2GetResult {
-    let options = makeObject(["range": try range?.jsObject(), "onlyIf": try condition?.jsObject()])
+    let options = makeObject([
+      "range": try range?.jsObject(), "onlyIf": try condition?.jsObject(), "ssecKey": encryptionKey?.jsValue,
+    ])
     let value = try await object.callAsync("get", [key, options])
     guard !value.isNull else { return .notFound }
     let metadata = try R2Object(value)
@@ -138,13 +187,8 @@ public struct R2Bucket {
     return .object(R2ObjectBody(object: object, metadata: metadata))
   }
 
-  private func put(
-    _ key: String, _ body: JSValue, _ httpMetadata: R2HTTPMetadata, _ customMetadata: [String: String], _ condition: R2Condition?
-  ) async throws(WorkersError) -> R2Object? {
-    let options = makeObject([
-      "httpMetadata": httpMetadata.jsObject(), "customMetadata": try jsObject(customMetadata), "onlyIf": try condition?.jsObject(),
-    ])
-    let value = try await object.sendBody("put", [key, body, options], body)
+  private func put(_ key: String, _ body: JSValue, _ options: R2StoreOptions) async throws(WorkersError) -> R2Object? {
+    let value = try await object.sendBody("put", [key, body, try options.jsObject(encryptionKey: encryptionKey)], body)
     guard !value.isNull else { return nil }
     return try R2Object(value)
   }
@@ -167,6 +211,12 @@ public struct R2Object: Sendable, Equatable {
   public let customMetadata: [String: String]
   /// The bytes in the body of `get`. It can also describe the whole object.
   public let range: Range<Int64>?
+  public let checksums: R2Checksums
+  /// `nil` for a local bucket, which does not know it.
+  public let storageClass: R2StorageClass?
+  /// The MD5 of the key that the object is encrypted with, in hexadecimal digits. It tells which of your keys to use. `nil`
+  /// without such a key, and for a local bucket.
+  public let encryptionKeyMD5: String?
 }
 
 /// The headers that describe an object to a browser. R2 stores them but does not check them.
@@ -269,14 +319,16 @@ public struct R2MultipartUpload {
   /// Pass it to `R2Bucket.resumeMultipartUpload` in another request. Whoever has it can write to the object, so do not take
   /// one from a client without checking whose it is.
   public let id: String
+  private let encryptionKey: R2EncryptionKey?
 
-  init(_ value: JSValue) throws(WorkersError) {
+  init(_ value: JSValue, encryptionKey: R2EncryptionKey?) throws(WorkersError) {
     guard let object = value.object, let key = object["key"].string, let id = object["uploadId"].string else {
       throw .unexpectedValue("R2MultipartUpload")
     }
     self.object = object
     self.key = key
     self.id = id
+    self.encryptionKey = encryptionKey
   }
 
   /// Stores a part. Keep what it returns for `complete`.
@@ -294,7 +346,8 @@ public struct R2MultipartUpload {
   }
 
   private func uploadPart(_ number: Int, _ body: JSValue) async throws(WorkersError) -> R2UploadedPart {
-    guard let part = try await object.sendBody("uploadPart", [number, body], body).object,
+    let options = makeObject(["ssecKey": encryptionKey?.jsValue])
+    guard let part = try await object.sendBody("uploadPart", [number, body, options], body).object,
       let etag = part["etag"].string
     else { throw .unexpectedValue("uploadPart") }
     return R2UploadedPart(number: number, etag: etag)
@@ -348,7 +401,22 @@ extension R2Object {
         guard let offset = range["offset"].integer, let length = range["length"].integer, offset >= 0, length >= 0 else { return nil }
         let (end, overflows) = offset.addingReportingOverflow(length)
         return overflows ? nil : offset..<end
-      })
+      },
+      checksums: R2Checksums(object["checksums"].object),
+      storageClass: object["storageClass"].string.flatMap { $0.isEmpty ? nil : R2StorageClass($0) },
+      encryptionKeyMD5: object["ssecKeyMd5"].string)
+  }
+}
+
+extension R2StoreOptions {
+  func jsObject(encryptionKey: R2EncryptionKey?) throws(WorkersError) -> JSObject {
+    let options = makeObject([
+      "httpMetadata": httpMetadata.jsObject(), "customMetadata": try CloudflareWorkers.jsObject(customMetadata),
+      "onlyIf": try condition?.jsObject(), "storageClass": storageClass?.rawValue,
+      "ssecKey": encryptionKey?.jsValue,
+    ])
+    if let (name, bytes) = checksum?.option { options[name] = makeBuffer(bytes) }
+    return options
   }
 }
 
