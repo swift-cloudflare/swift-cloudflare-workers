@@ -327,6 +327,21 @@ try await upload.complete([part])
 
 `get` and `put` take a condition, such as `onlyIf: .etagMatches(etag)`. `get` then tells an object that does not meet it apart from a missing one, and `put` returns `nil` and stores nothing. `.etagDoesNotMatch("*")` stores an object only where there is none.
 
+`put` compares the body with a checksum that you give, such as `checksum: .sha256(digest)`, and stores nothing if they differ. `storageClass: .infrequentAccess` is for objects that are rarely read. It costs less to keep, but you pay for each read and for at least 30 days.
+
+To encrypt objects with a key of your own (SSE-C), store and read them through `encrypted(with:)`:
+
+```swift
+let key = try R2EncryptionKey(hex: env.string("R2_KEY"))  // openssl rand -hex 32
+let contracts = try env.r2("CONTRACTS").encrypted(with: key)
+try await contracts.put("2027.pdf", bytes)
+let contract = try await contracts.get("2027.pdf")
+```
+
+R2 does not keep the key, so without it the objects are lost. Store it with `wrangler secret put`, and keep a copy elsewhere. What you store through the bucket without the key is not encrypted with it, and nothing tells you, so make the encrypted bucket in one place. The key protects the bodies only. Names, metadata, sizes, etags and checksums can be read without it.
+
+A local bucket ignores the key and the storage class. To test them, set `"remote": true` in the binding, and check that `encryptionKeyMD5` of what `put` returns is not `nil`.
+
 The range and the condition can also be headers of a request. To serve files to a browser, start from `serve` in the [example](Examples/Basic/Sources/App/Files.swift), which answers with the statuses 206, 304 and 416.
 
 ## Durable Objects
@@ -425,7 +440,6 @@ let baseURL = try config.requiredString(forKey: "api.base-url")  // API_BASE_URL
 - Bodies are read into memory unless you ask for a stream. Implement `Worker.maximumBodySize(for:)` to refuse long requests with status 413, and `responseToUnreadableBody` to answer when a client breaks off. Neither applies where `streamsBody` returns `true`: use `stream.bytes(maximumSize:)` or `form(maximumSize:)` there, or count the bytes.
 - Images covers transformations, not the images that Cloudflare stores. Browser Run covers Quick Actions, not Puppeteer or sessions.
 - RPC carries data only: no functions, streams or objects with methods.
-- R2 has no checksums, storage classes or customer keys (SSE-C).
 - `Int` is 32 bits in WebAssembly. Milliseconds since 1970 do not fit, so times are `Int64`. Converting a larger number to `Int` stops the Worker.
 - `env` and what you get from it are valid only during the request. Do not keep them in globals.
 

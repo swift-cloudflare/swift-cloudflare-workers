@@ -142,7 +142,7 @@ private func pause() async throws {
   }
 
   @Test func passesStreamsToMoreBindings() async throws {
-    let upload = try R2MultipartUpload(.object(evaluate("{ key: 'k', uploadId: 'u', async uploadPart(n, b) { return { etag: await new Response(b).text() }; } }")))
+    let upload = try R2MultipartUpload(.object(evaluate("{ key: 'k', uploadId: 'u', async uploadPart(n, b) { return { etag: await new Response(b).text() }; } }")), encryptionKey: nil)
     #expect(try await upload.uploadPart(1, ByteStream(evaluate("new Response('値').body"))).etag == "値")
     let email = try IncomingEmail(evaluate("{ from: 'a', to: 'b', headers: new Headers(), rawSize: 3, raw: new Response('raw').body }"))
     #expect(try await email.stream.bytes() == Array("raw".utf8))
