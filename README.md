@@ -340,7 +340,7 @@ let contract = try await contracts.get("2027.pdf")
 
 R2 does not keep the key, so without it the objects are lost. Store it with `wrangler secret put`, and keep a copy elsewhere. What you store through the bucket without the key is not encrypted with it, and nothing tells you, so make the encrypted bucket in one place. The key protects the bodies only. Names, metadata, sizes, etags and checksums can be read without it.
 
-A local bucket ignores the key and the storage class. To test them, set `"remote": true` in the binding, and check that `encryptionKeyMD5` of what `put` returns is not `nil`.
+A local bucket ignores the key and the storage class. To test them, set `"remote": true` in the binding of a bucket that is only for tests, because this changes real data, and check that `encryptionKeyMD5` of what `put` returns is not `nil`.
 
 The range and the condition can also be headers of a request. To serve files to a browser, start from `serve` in the [example](Examples/Basic/Sources/App/Files.swift), which answers with the statuses 206, 304 and 416.
 

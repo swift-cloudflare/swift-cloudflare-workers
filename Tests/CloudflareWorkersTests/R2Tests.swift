@@ -173,9 +173,10 @@ func log(_ bucket: R2Bucket) -> String? {
     let encrypted = r2.encrypted(with: key)
     _ = try await encrypted.createMultipartUpload("a", storageClass: .standard).uploadPart(1, [1])
     _ = try await encrypted.resumeMultipartUpload("a", id: "u").uploadPart(2, [1])
-    _ = try await r2.resumeMultipartUpload("a", id: "u").uploadPart(3, [1])
+    _ = try await encrypted.resumeMultipartUpload("a", id: "u").uploadPart(3, ByteStream(JSObject()))
+    _ = try await r2.resumeMultipartUpload("a", id: "u").uploadPart(4, [1])
     #expect(
-      log(r2) == #"[{"httpMetadata":{},"customMetadata":{},"storageClass":"Standard","ssecKey":\#(sent)},[1,{"ssecKey":\#(sent)}],[2,{"ssecKey":\#(sent)}],[3,{}]]"#)
+      log(r2) == #"[{"httpMetadata":{},"customMetadata":{},"storageClass":"Standard","ssecKey":\#(sent)},[1,{"ssecKey":\#(sent)}],[2,{"ssecKey":\#(sent)}],[3,{"ssecKey":\#(sent)}],[4,{}]]"#)
   }
 
   @Test func readsNoBodyThatIsLongerThanTheLimit() async throws {

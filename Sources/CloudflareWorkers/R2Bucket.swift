@@ -15,8 +15,8 @@ public struct R2Bucket {
   /// one in a single place, and use only this one for them. The key protects the body. The name, the metadata, the size, the
   /// etag and the checksums of an object can be read without it, and the last two can tell what a short body is.
   ///
-  /// A local bucket ignores the key. To see that it is used, set `"remote": true` in the binding and look at
-  /// `R2Object.encryptionKeyMD5` of what `put` returns.
+  /// A local bucket ignores the key. To see that it is used, set `"remote": true` in the binding of a bucket for tests and look
+  /// at `R2Object.encryptionKeyMD5` of what `put` returns.
   public func encrypted(with key: R2EncryptionKey) -> R2Bucket {
     var bucket = self
     bucket.encryptionKey = key
