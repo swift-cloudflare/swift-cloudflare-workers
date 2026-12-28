@@ -67,6 +67,24 @@ private final class Marker {
     #expect(ended == 1)
   }
 
+  // 実行器と JavaScript の関数は互いを指すので、スパンの終わりに切り離す。
+  @Test func freesASpan() async throws {
+    let tracing = evaluate("""
+      { refs: [], startSpan: () => ({ isTraced: true, end() {}, setStatus() {} }), left() { return this.refs.filter((r) => r.deref()).length; },
+        bind(span, run) { this.refs.push(new WeakRef(run)); return () => run(); }, exit: () => Promise.resolve() }
+      """)
+    for fails in [false, true] {
+      _ = try? await Tracing.withSpan("a", tracing: tracing) { _ in
+        _ = try await evaluate("{ async f() {} }").callAsync("f")
+        _ = JSPromise.background { () throws(JSException) -> Void in _ = try? await evaluate("{ async f() {} }").callAsync("f") }
+        if fails { throw DescribedError("x") }
+      }
+    }
+    try await collectGarbage()
+    #expect(tracing.refs.length.number == 4)
+    #expect(tracing.left!().number == 0)
+  }
+
   // 追い出された Durable Object は、JavaScript がハンドラーを手放したら解放する。
   @Test func freesADurableObjectThatJavaScriptDropped() async throws {
     var ended = 0

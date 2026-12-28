@@ -27,7 +27,7 @@ public struct ByteStream: AsyncSequence {
       let writer = try writable.call("getWriter").object
     else { throw .unexpectedValue("TransformStream") }
     object = readable
-    _ = JSPromise.async { () throws(JSException) -> Void in
+    _ = JSPromise.background { () throws(JSException) -> Void in
       let writer = Writer(writer)
       do {
         try await produce(writer)
@@ -160,7 +160,7 @@ final class Reader {
 
   deinit {
     guard let reader, !isFinished else { return }
-    _ = JSPromise.async { () throws(JSException) -> Void in _ = try? await reader.callAsync("cancel") }
+    _ = JSPromise.background { () throws(JSException) -> Void in _ = try? await reader.callAsync("cancel") }
   }
 }
 

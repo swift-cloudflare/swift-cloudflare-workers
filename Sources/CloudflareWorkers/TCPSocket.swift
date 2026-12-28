@@ -90,7 +90,7 @@ public final class TCPSocket {
 
   /// Ends the connection in both directions, and does not wait until that is done.
   public func close() {
-    _ = JSPromise.async { [object] () throws(JSException) -> Void in _ = try? await object.callAsync("close") }
+    _ = JSPromise.background { [object] () throws(JSException) -> Void in _ = try? await object.callAsync("close") }
   }
 
   /// Encrypts a connection that was opened with `.startTLS`. Go on with the socket that this returns. This one throws after that.

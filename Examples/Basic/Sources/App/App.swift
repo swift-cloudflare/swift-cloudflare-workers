@@ -105,6 +105,9 @@ struct App: Worker {
     case (.get, "/limited"):
       return Response(status: try await env.rateLimiter(.limiter).allows(request.query("key") ?? "") ? .ok : .tooManyRequests)
 
+    case (.get, "/spans"):
+      return try await checkSpans(request, env: env, context: context)
+
     case (.get, "/abort"):
       return Response(try await checkAbort(request, context: context))
 

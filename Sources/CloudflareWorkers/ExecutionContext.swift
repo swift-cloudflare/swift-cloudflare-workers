@@ -19,7 +19,7 @@ public struct ExecutionContext {
 
   /// Keeps the Worker running after the response is sent. Errors go to the log.
   public func waitUntil(_ operation: @escaping () async throws -> Void) throws(WorkersError) {
-    let promise = JSPromise.async { () throws(JSException) -> Void in
+    let promise = JSPromise.background { () throws(JSException) -> Void in
       do {
         try await operation()
       } catch {
