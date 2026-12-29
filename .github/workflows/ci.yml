@@ -9,6 +9,10 @@ permissions:
   contents: read
 
 env:
+  # Node.js before 26.15.1 can deadlock in process.exit(), which hangs the tests (#105).
+  # 24.24.0 lacks the fix too: https://github.com/nodejs/node/pull/66171. Keep the patch
+  # version, since `26` can pick an older release cached on the runner.
+  NODE_VERSION: 26.15.1
   SWIFT_SDK: swift-6.4.4-RELEASE_wasm
   SWIFT_SDK_URL: https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz
   SWIFT_SDK_CHECKSUM: 01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734
@@ -24,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       - run: node "$GITHUB_WORKSPACE/.github/install-swift-sdk.mjs"
       - run: swift package --traits StructuredQueries --disable-sandbox --swift-sdk "$SWIFT_SDK" js test --environment node
 
@@ -44,7 +48,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
       - run: node "$GITHUB_WORKSPACE/.github/install-swift-sdk.mjs"
       - run: npm ci
       - run: npm run build
