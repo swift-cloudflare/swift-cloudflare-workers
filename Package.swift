@@ -41,7 +41,8 @@ let package = Package(
     // 0.65.0 cuts strings at the first NUL, never frees a `JSClosure`, and does not build with Embedded Swift 6.4.
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
-    .package(url: "https://github.com/pointfreeco/swift-structured-queries.git", from: "0.39.2"),
+    // The fork is for Embedded Swift support, which https://github.com/zunda-pixel/swift-structured-queries/pull/1 adds.
+    .package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
   ],
   targets: [
     .target(
