@@ -1,5 +1,5 @@
 {
-  "originHash" : "0d112ff359ba1859d69bbf3031016de256cfa9ccd45a133cc829b7fd7bb94fe9",
+  "originHash" : "268b6dea2ca27ea237112533588e2da4ee21e3570e10914e153ca4405723dc7c",
   "pins" : [
     {
       "identity" : "javascriptkit",
@@ -20,12 +20,48 @@
       }
     },
     {
+      "identity" : "swift-custom-dump",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pointfreeco/swift-custom-dump",
+      "state" : {
+        "revision" : "4fb9e7cbb4b8f5a7354005db39447f570d6b3e19",
+        "version" : "1.7.3"
+      }
+    },
+    {
       "identity" : "swift-http-types",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-http-types.git",
       "state" : {
         "revision" : "622ede3abceeb0e842ff67f711a945042e6b911f",
         "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "swift-issue-reporting",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pointfreeco/swift-issue-reporting",
+      "state" : {
+        "revision" : "b23bb4493c439d3e05152bc167014235ba3d47fc",
+        "version" : "2.1.2"
+      }
+    },
+    {
+      "identity" : "swift-snapshot-testing",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pointfreeco/swift-snapshot-testing",
+      "state" : {
+        "revision" : "1488390b0735e726564b948bf08b384398bdab5c",
+        "version" : "1.19.7"
+      }
+    },
+    {
+      "identity" : "swift-structured-queries",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/zunda-pixel/swift-structured-queries.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "24e86c1bd81c69bfe66ac46f168eaa0a08eae5a2"
       }
     },
     {

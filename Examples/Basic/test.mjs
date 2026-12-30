@@ -384,6 +384,29 @@ try {
     ].join("\n"),
   );
 
+  // The example has this path only when it is built with Embedded Swift.
+  const queries = await worker.fetch("/queries");
+  if (queries.status !== 404) {
+    assert.equal(
+      await queries.text(),
+      [
+        "inserted 2",
+        "drafts 3",
+        "rows true",
+        "bound 2",
+        "columns 1 3 2, 2 -1 27, 3 -1 5",
+        "joined 1 true 買い物",
+        "left joined draft true",
+        "count 1",
+        "updated 1",
+        "integer 3 true",
+        "batch 1,0",
+        "nothing true 0",
+        "refused",
+      ].join("\n"),
+    );
+  }
+
   assert.equal(
     await (await worker.fetch("/r2")).text(),
     [

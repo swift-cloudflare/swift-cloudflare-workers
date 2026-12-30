@@ -33,7 +33,7 @@ let package = Package(
   traits: [
     .trait(
       name: "StructuredQueries",
-      description: "Runs the queries of swift-structured-queries on D1. It needs Foundation, so it does not build with Embedded Swift."
+      description: "Runs the queries of swift-structured-queries on D1. It needs Foundation, except with Embedded Swift."
     )
   ],
   dependencies: [
@@ -41,7 +41,7 @@ let package = Package(
     // 0.65.0 cuts strings at the first NUL, never frees a `JSClosure`, and does not build with Embedded Swift 6.4.
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
-    // The fork is for Embedded Swift support, which https://github.com/zunda-pixel/swift-structured-queries/pull/1 adds.
+    // The fork supports Embedded Swift, which pointfreeco/swift-structured-queries does not.
     .package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
   ],
   targets: [

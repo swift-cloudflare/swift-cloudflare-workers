@@ -1,5 +1,5 @@
 {
-  "originHash" : "22feb8a2c522248747b928cede8db1a4241a3e0d6c13d253dc7e4ec5c8960359",
+  "originHash" : "5b1ab38755275516bca6145d232b2598ed9387befbafc3a1c62462261f4d1732",
   "pins" : [
     {
       "identity" : "javascriptkit",
@@ -61,7 +61,7 @@
       "location" : "https://github.com/zunda-pixel/swift-structured-queries.git",
       "state" : {
         "branch" : "main",
-        "revision" : "a834ac7849d51df9d52f5699a2c94716c7a30933"
+        "revision" : "24e86c1bd81c69bfe66ac46f168eaa0a08eae5a2"
       }
     },
     {

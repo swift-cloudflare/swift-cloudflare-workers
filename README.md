@@ -361,7 +361,16 @@ Turn on the trait where you depend on this package, and add both products to you
 
 `run` is for a query whose rows you do not need. `fetchAll` returns the rows of a table, of joined tables, or of the columns you select. `SQLStatement(query)` gives the statement for `batch`.
 
-swift-structured-queries needs Foundation and key paths. The module grows from about 5 MB to about 47 MB, and it does not build with Embedded Swift. Without the trait your package does not download it.
+swift-structured-queries needs Foundation, so the module grows from about 5 MB to about 47 MB. Without the trait your package does not download it.
+
+After 0.9.0 the queries also work with Embedded Swift, where they add about 0.2 MB. This needs a [fork](https://github.com/zunda-pixel/swift-structured-queries), so until the next release depend on both by their branch:
+
+```swift
+.package(url: "https://github.com/swift-cloudflare/swift-cloudflare-workers.git", branch: "main", traits: ["StructuredQueries"]),
+.package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
+```
+
+With Embedded Swift a column cannot be a `Date`, a `UUID` or JSON. A query can select up to 10 columns and use up to 5 tables. The [README of the fork](https://github.com/zunda-pixel/swift-structured-queries#embedded-swift) lists the other differences. [`Queries.swift`](Examples/Basic/Sources/App/Queries.swift) of the example runs such queries.
 
 `\(raw:)`, in `#sql` or any `QueryFragment`, puts text into the SQL as it is, and so does `QueryFragment(stringLiteral:)`. Do not give them a value from a request.
 
@@ -583,7 +592,7 @@ export const Counter = durableObject("Counter");
 swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
 ```
 
-The example is about 5.6 MB, or 0.8 MB with Embedded Swift. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
+The example is about 5.6 MB, or 1.1 MB with Embedded Swift, which includes the typed queries. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
 
 ## Updating
 

@@ -146,6 +146,11 @@ struct App: Worker {
     case (.get, "/d1"):
       return Response(try await checkD1(env.d1(.main)))
 
+    #if hasFeature(Embedded)
+    case (.get, "/queries"):
+      return Response(try await checkQueries(env.d1(.main)))
+    #endif
+
     case (.get, "/r2"):
       return Response(try await checkR2(env.r2(.files)))
 
