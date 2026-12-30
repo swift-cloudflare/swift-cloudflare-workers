@@ -51,7 +51,7 @@ struct App: Worker {
 | `Request.cf` | the country, the network and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
-| `Console` | Workers Logs |
+| `Console` | Workers Logs, with the levels `debug`, `log`, `info`, `warn` and `error` |
 | `Tracing.withSpan` | your own spans in the traces |
 
 `Request` and `Response` are `Sendable` values built on [swift-http-types](https://github.com/apple/swift-http-types), which this library re-exports. There are no macros and no Foundation.
