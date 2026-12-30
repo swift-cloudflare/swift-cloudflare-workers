@@ -1,7 +1,7 @@
 import { abortIsolate, DurableObject, WorkerEntrypoint, WorkflowEntrypoint } from "cloudflare:workers";
 // Not by its name, because an older wrangler does not have `tracing` and would not start.
 import * as runtime from "cloudflare:workers";
-import { connect } from "cloudflare:sockets";
+import { connect as connectTo } from "cloudflare:sockets";
 import { ConsoleStdout, File, OpenFile, WASI } from "@bjorn3/browser_wasi_shim";
 import { instantiate } from "./instantiate.js";
 import module from "./App.wasm";
@@ -27,7 +27,7 @@ const tracing = runtime.tracing?.withActiveSpan && {
   },
 };
 // `version` is the one that `Worker.main` expects. Raise both when this file and the Swift code must change together.
-globalThis.__swiftRuntime = { version: 1, connect, tracing };
+globalThis.__swiftRuntime = { version: 1, connect: connectTo, tracing };
 
 // An instance that trapped, or that a JavaScript error went through, never works again. This ends the isolate with it, so
 // that the next request starts in a new one. The other requests of the isolate fail too, but they would hang otherwise.
@@ -134,6 +134,10 @@ export function workflow(name) {
     }
   };
 }
+
+// Not in the default export. The runtime refuses the connections of a Worker without this handler, but one that is there and
+// throws looks to the client like an answer without a text.
+export const connect = (socket, env, context) => handle("connect", socket, env, context);
 
 export default {
   fetch: (request, env, context) => handle("fetch", request, env, context),

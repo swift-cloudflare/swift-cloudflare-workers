@@ -54,6 +54,31 @@ public protocol Worker: Sendable {
     context: ExecutionContext
   ) async throws
 
+  /// Handles a TCP connection from a client, through Spectrum or a service binding. Only if the default export of
+  /// `worker/index.js` has `connect`, as the README shows.
+  ///
+  /// The connection closes when this returns or throws. The client cannot tell the two apart, so let your protocol mark where an
+  /// answer ends. `context` keeps nothing of the connection alive.
+  ///
+  /// The client can finish first and still read, so go on writing after `read` gave `nil`. That can also mean that the client
+  /// broke off, so check that what you got is complete.
+  nonisolated(nonsending) func connect(
+    _ socket: TCPSocket,
+    env: Env,
+    context: ExecutionContext
+  ) async throws
+
+  /// Handles the packets of one UDP client, through Spectrum. Only if the default export of `worker/index.js` has `connect`, as
+  /// the README shows.
+  ///
+  /// It runs once for a client, not for each packet, so read in a loop. The flow ends when this returns or throws. The next packet
+  /// of the client starts a new one, so returning does not keep a client out.
+  nonisolated(nonsending) func connect(
+    _ flow: UDPFlow,
+    env: Env,
+    context: ExecutionContext
+  ) async throws
+
   /// Handles the logs of the Workers that have this one in `tail_consumers`.
   nonisolated(nonsending) func tail(
     _ events: [TailEvent],
@@ -111,6 +136,22 @@ extension Worker {
     context: ExecutionContext
   ) async throws {
     throw WorkersError.unhandledEvent("email")
+  }
+
+  public nonisolated(nonsending) func connect(
+    _ socket: TCPSocket,
+    env: Env,
+    context: ExecutionContext
+  ) async throws {
+    throw WorkersError.unhandledEvent("connect over TCP")
+  }
+
+  public nonisolated(nonsending) func connect(
+    _ flow: UDPFlow,
+    env: Env,
+    context: ExecutionContext
+  ) async throws {
+    throw WorkersError.unhandledEvent("connect over UDP")
   }
 
   public nonisolated(nonsending) func tail(
@@ -197,6 +238,23 @@ extension Worker {
           try await worker.email(IncomingEmail(email), env: env, context: context)
         } catch {
           throw report(error, event: "email")
+        }
+        return .undefined
+      })
+    handlers["connect"] = .object(
+      JSClosure.async { arguments throws(JSException) -> JSValue in
+        do {
+          let (object, env, context) = try unpack(arguments, event: "connect")
+          if object["protocol"].string == "udp" {
+            let addresses = try await object["opened"].object?.settled().object
+            try await worker.connect(UDPFlow(object, addresses), env: env, context: context)
+          } else {
+            let socket = try TCPSocket(.object(object))
+            try await socket.opened()
+            try await worker.connect(socket, env: env, context: context)
+          }
+        } catch {
+          throw report(error, event: "connect")
         }
         return .undefined
       })

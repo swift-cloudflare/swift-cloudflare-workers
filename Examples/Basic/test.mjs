@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, get, request } from "node:http";
-import { createServer as createTCPServer } from "node:net";
+import { createSocket } from "node:dgram";
+import { connect as connectTCP, createServer as createTCPServer } from "node:net";
 import { brotliCompressSync, crc32, deflateSync, gzipSync } from "node:zlib";
 import { unstable_dev } from "wrangler";
 
@@ -150,6 +151,47 @@ try {
   assert.equal(await (await viaTCP("/tcp/stream", "hello")).text(), `${mask("hello")}bye`);
   assert.equal(await (await worker.fetch("/tcp/refused")).text(), "read read failed");
   assert.equal((await worker.fetch("/tcp?port=1", { method: "POST", body: "a" })).status, 500);
+
+  const within = (promise, what) => {
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} took too long`)), 10_000); });
+    return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+  };
+  const talk = (parts, { finishes = true } = {}) => within(new Promise((resolve, reject) => {
+    const socket = connectTCP({ host: "127.0.0.1", port: 18788, allowHalfOpen: true }), received = [];
+    socket.on("data", (data) => received.push(data)).on("error", reject).on("close", () => resolve(Buffer.concat(received)));
+    socket.on("end", () => socket.end());
+    (async () => {
+      for (const part of parts) await new Promise((done) => socket.write(part, () => setTimeout(done, 20)));
+      if (finishes) socket.end();
+    })();
+  }), "TCP");
+  assert.equal((await talk(["値", "b"])).toString(), "値b 4 true");
+  assert.equal((await talk([])).toString(), " 0 true");
+  const long = Buffer.from(Uint8Array.from({ length: 300_000 }, (_, i) => i % 251));
+  assert.deepEqual(await talk([long]), Buffer.concat([long, Buffer.from(" 300000 true")]));
+  // エラーでも普通に閉じる。続きがないことは、相手には分からない。
+  assert.equal((await talk(["fail"], { finishes: false })).toString(), "");
+  // こちらが黙っていても、`close` で読み取りが終わる。
+  assert.equal((await talk(["wait"], { finishes: false })).toString(), "wait");
+
+  const udp = async (packets, count = packets.length) => {
+    const socket = createSocket("udp4"), received = [];
+    try {
+      await within(new Promise((resolve, reject) => {
+        socket.on("error", reject).on("message", (packet) => { if (received.push([...packet]) === count) resolve(); });
+        for (const packet of packets) socket.send(packet, 18789, "127.0.0.1");
+      }), "UDP");
+    } finally {
+      socket.close();
+    }
+    return received;
+  };
+  const packet = (text) => [...Buffer.from(text)];
+  // 続けて送っても、まとめられず、空のものも残る。
+  assert.deepEqual(
+    await Promise.all([udp(["値", "", "empty", "d"], 5), udp(["other"])]),
+    [[packet("1 値"), packet("2 "), packet("3 empty"), [], packet("4 d")], [packet("1 other")]]);
 
   const connect = async (path) => {
     const socket = new WebSocket(`ws://${worker.address}:${worker.port}${path}`);

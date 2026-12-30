@@ -309,6 +309,33 @@ struct App: Worker {
       "email", "\(email.from) \(email.to) \(subject) \(email.size == Int64(content.count)) \(content.suffix(6) == Array("本文".utf8)[...])")
   }
 
+  func connect(_ socket: TCPSocket, env: Env, context: ExecutionContext) async throws {
+    var count = 0
+    while let bytes = try await socket.read() {
+      count += bytes.count
+      guard count <= 1_000_000 else { return }
+      if bytes == Array("fail".utf8) { throw Refused() }
+      if bytes == Array("wait".utf8) {
+        try context.waitUntil {
+          await pause(milliseconds: 200)
+          socket.close()
+        }
+      }
+      try await socket.write(bytes)
+    }
+    // The client has finished, and still reads.
+    try await socket.write(" \(count) \(socket.remoteAddress?.hasPrefix("127.0.0.1:") == true)")
+  }
+
+  func connect(_ flow: UDPFlow, env: Env, context: ExecutionContext) async throws {
+    var count = 0
+    while let packet = try await flow.read() {
+      count += 1
+      try await flow.write(Array("\(count) ".utf8) + packet)
+      if packet == Array("empty".utf8) { try await flow.write([]) }
+    }
+  }
+
   func tail(_ events: [TailEvent], env: Env, context: ExecutionContext) async throws {
     for event in events where event.outcome != "ok" { Console.error(try event.json()) }
   }

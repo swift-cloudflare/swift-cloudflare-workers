@@ -30,6 +30,7 @@ struct App: Worker {
 | `Worker.queue`, `Env.queue` | Queues: receiving and sending |
 | `Worker.scheduled` | cron triggers |
 | `Worker.email`, `Env.email` | Email Routing: receiving, forwarding, answering and sending |
+| `Worker.connect` | TCP connections and UDP packets from clients |
 | `Worker.tail` | Tail Workers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
 | `Workflow`, `Env.workflow` | Workflows: defining, starting and controlling |
@@ -179,6 +180,46 @@ return Response(stream: try await socket.stream())
 `read` gives the bytes that have arrived, which can be a part of a message or several. Use `security: .tls` for an encrypted connection, or `.startTLS` and `startTLS()` to encrypt it later.
 
 Never connect to a host that a user names, unless it is in a list of the hosts you allow. Before `startTLS()`, check that nothing follows the answer of the server in what you read. What was read before the encryption can come from an attacker.
+
+### Connections from clients
+
+`connect` gets the TCP connections and the UDP packets that [Spectrum](https://developers.cloudflare.com/spectrum/how-to/route-traffic-to-a-worker/) sends to your Worker. Cloudflare calls this a public beta.
+
+```swift
+func connect(_ socket: TCPSocket, env: Env, context: ExecutionContext) async throws {
+  while let bytes = try await socket.read() { try await socket.write(bytes) }
+}
+
+func connect(_ flow: UDPFlow, env: Env, context: ExecutionContext) async throws {
+  while let packet = try await flow.read() { try await flow.write(packet) }
+}
+```
+
+Turn it on in `worker/index.js`, in place of the line `export { default } from`. Without this, the runtime refuses every connection:
+
+```js
+import worker, { connect } from "./generated/worker.js";
+
+export default { ...worker, connect };
+```
+
+A connection closes when the function returns or throws, and the client cannot tell which. A UDP flow is all packets from one address and port, until that is silent for a while. Each `read` gives one whole packet, and each `write` sends one.
+
+UDP needs a `compatibility_date` of 2026-12-16 or later, or the flag `udp_ingress`. TCP needs neither. To listen with `wrangler dev`, use wrangler 4.139.0 or later and name the ports in `wrangler.jsonc`:
+
+```jsonc
+"connect": [{ "protocol": "tcp", "port": 8788 }, { "protocol": "udp", "port": 9000 }]
+```
+
+Another Worker can open a TCP connection to yours through a service binding, but not to a class from `entrypoint` or `durableObject`.
+
+Anybody can connect, so limit what one client can use up:
+
+- Count the bytes and the packets, and return when there are too many. Do not collect them without a limit.
+- `read` waits as long as the client is silent. Call `socket.close()` after a while in a `context.waitUntil`, and `read` throws.
+- `write` waits as long as the client does not read, and `close` does not end that. Send long answers only to clients you know.
+- The address of a UDP client can be false. Do not take it for a login, and do not answer a short packet with a long one before you know the client.
+- With Embedded Swift each `read` and `write` [leaks a little](#embedded-swift), so a client can use up the memory.
 
 ## HTML
 
