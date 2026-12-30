@@ -199,7 +199,7 @@ try {
   assert.deepEqual([followed.status, await followed.text()], [200, "upstream /"]);
   assert.equal(await (await worker.fetch("/cache?key=a")).text(), "new true 206 2");
   assert.equal(await (await worker.fetch("/cache?key=a")).text(), "stored 値");
-  assert.equal(await (await worker.fetch("/client")).text(), "true false");
+  assert.equal(await (await worker.fetch("/client")).text(), "true false true");
 
   assert.equal((await worker.fetch("/fail")).status, 500);
   assert.equal((await worker.fetch("/missing")).status, 404);
