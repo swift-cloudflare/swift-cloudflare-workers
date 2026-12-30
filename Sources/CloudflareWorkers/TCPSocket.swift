@@ -1,13 +1,20 @@
 import JavaScriptEventLoop
 import JavaScriptKit
 
-/// A TCP connection to a server. Valid only while the request that opened it is being handled.
+/// A TCP connection to a server, or from a client in `Worker.connect`. Valid only while the event that it belongs to is being
+/// handled.
 public final class TCPSocket {
   let object: JSObject
   private let reader: Reader
   private let writer: JSObject
   private var isOpened = false
   private var failure: WorkersError?
+  /// The client, such as `203.0.113.7:12345` or `[2001:db8::1]:12345`, or the host and the port that you gave to `connect`. `nil`
+  /// until `opened`, or if the runtime does not know it.
+  public private(set) var remoteAddress: String?
+  /// Where the client connected to. Its port tells which application the connection is for. Through a service binding it is what the
+  /// caller asked for. `nil` for a connection that you opened.
+  public private(set) var localAddress: String?
 
   public enum Security: String, Sendable {
     /// No encryption.
@@ -48,7 +55,9 @@ public final class TCPSocket {
   /// Waits until the connection is there. You need not call it before `read` or `write`.
   public func opened() async throws(WorkersError) {
     guard let promise = object["opened"].object else { throw .unexpectedValue("opened") }
-    try await checked { () throws(WorkersError) in _ = try await promise.settled() }
+    let addresses = try await checked { () throws(WorkersError) in try await promise.settled() }.object
+    remoteAddress = addresses?["remoteAddress"].string
+    localAddress = addresses?["localAddress"].string
     isOpened = true
   }
 
@@ -89,6 +98,8 @@ public final class TCPSocket {
   }
 
   /// Ends the connection in both directions, and does not wait until that is done.
+  ///
+  /// A `read` that waits throws then. A `write` that waits goes on until the other side has read everything or leaves.
   public func close() {
     _ = JSPromise.background { [object] () throws(JSException) -> Void in _ = try? await object.callAsync("close") }
   }
@@ -97,7 +108,7 @@ public final class TCPSocket {
   ///
   /// Call it when the server has agreed, and when nothing follows its answer in what you read. Somebody in the network can add
   /// bytes before the encryption starts, so close the connection if there are any, and never use them after this. If the server
-  /// does not agree, do not go on without encryption.
+  /// does not agree, do not go on without encryption. A connection from a client cannot be encrypted this way.
   public func startTLS() throws(WorkersError) -> TCPSocket {
     try reader.releaseLock()
     _ = try writer.call("releaseLock")
