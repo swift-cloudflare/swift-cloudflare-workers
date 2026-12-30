@@ -67,7 +67,7 @@ struct App: Worker {
 
     case (.get, "/client"):
       try context.passThroughOnException()
-      return Response("\(request.cf != nil) \((request.cf?.colo ?? "").isEmpty)")
+      return Response("\(request.cf != nil) \((request.cf?.colo ?? "").isEmpty) \(request.cf?.clientCertificate == nil)")
 
     case (.get, "/later"):
       let cache = try env.kv(.cache)

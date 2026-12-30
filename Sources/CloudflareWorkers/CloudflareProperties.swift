@@ -29,6 +29,13 @@ public struct CloudflareProperties: Sendable, Equatable {
   public var tlsVersion: String?
   /// From 1, surely a bot, to 99, surely a person. Only with Bot Management.
   public var botScore: Int?
+  /// Whether it is a bot that Cloudflare knows, such as a search engine. It tells who runs the bot, not who uses it, so let
+  /// nobody in because of it. Only with Bot Management.
+  public var isVerifiedBot: Bool?
+  /// What such a bot is for, such as `Search Engine Crawler`. Only with Bot Management.
+  public var verifiedBotCategory: String?
+  /// `nil` if the client presented none. Being there does not mean that it is valid: look at its `status`.
+  public var clientCertificate: ClientCertificate?
 
   /// Knows nothing. Set what a test of your Worker needs.
   public init() {}
@@ -51,6 +58,10 @@ public struct CloudflareProperties: Sendable, Equatable {
     httpProtocol = object["httpProtocol"].string
     clientAcceptEncoding = object["clientAcceptEncoding"].string
     tlsVersion = object["tlsVersion"].string
-    botScore = object["botManagement"].object?["score"].integer.flatMap { Int(exactly: $0) }
+    let bot = object["botManagement"].object
+    botScore = bot?["score"].integer.flatMap { Int(exactly: $0) }
+    isVerifiedBot = bot?["verifiedBot"].boolean
+    verifiedBotCategory = object["verifiedBotCategory"].string.flatMap { $0.isEmpty ? nil : $0 }
+    clientCertificate = ClientCertificate(object["tlsClientAuth"].object)
   }
 }

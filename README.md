@@ -48,7 +48,7 @@ struct App: Worker {
 | `HTMLRewriter` | HTMLRewriter |
 | `Request.form` | HTML forms and file uploads |
 | `Request.signal`, `AbortController` | noticing that the client left, and stopping a `fetch` |
-| `Request.cf` | the country, the network and more of the client |
+| `Request.cf` | the country, the network, the client certificate and more of the client |
 | `Cache` | the Cache API |
 | `ExecutionContext.waitUntil`, `passThroughOnException` | the methods of `ctx` |
 | `Console` | Workers Logs |
@@ -108,6 +108,31 @@ A form is read into memory as a whole and takes several times its size there, so
 The sender chooses the names and the types of the files. Store a file under a key that you make, and allow only types you know, as above. If you serve it with another type of the sender, such as `text/html` or `image/svg+xml`, or with no type at all, a script of the sender can run on your domain. Send `X-Content-Type-Options: nosniff` with it, because the content need not be of the type it claims.
 
 A page of any site can send a form to your Worker with the cookies of its visitor. If you use cookies, check `Origin` as for [WebSockets](#websockets).
+
+## Client certificates
+
+With [mTLS](https://developers.cloudflare.com/ssl/client-certificates/), `request.cf?.clientCertificate` is the certificate that the client presented. **Having one is no authentication.** Anybody can present a certificate that says anything, so let only `verified` through, and compare the fingerprint:
+
+```swift
+let expected = try env.string("CLIENT_FINGERPRINT")
+guard let certificate = request.cf?.clientCertificate, certificate.status == .verified,
+  let fingerprint = certificate.fingerprintSHA256, fingerprint == expected
+else { return Response("Forbidden", status: .forbidden) }
+```
+
+| | |
+|---|---|
+| `nil` | the client presented none, or the hostname does not ask for one |
+| `.failed(reason)` | expired, signed by somebody else, and so on |
+| `.revoked` | valid, but revoked. Only for certificates of the authority that Cloudflare manages |
+| `.verified` | valid. Every certificate of the authority gets here, also one made for another domain of your account |
+
+- The fingerprint has 64 lowercase digits without colons: `openssl x509 -in client.crt -outform DER | openssl dgst -sha256`.
+- Do not compare the subject instead. Every certificate whose key Cloudflare made has the same one, `CN=Cloudflare,C=US`.
+- Cloudflare does not know what your own authority revoked. Such a certificate is still `verified`, so take its fingerprint off your list.
+- Check it in the Worker that gets the request from the client. In a request through a service binding, `cf` is what the calling Worker wrote. A Durable Object, and a request that you send on, have no `cf`.
+
+Turn mTLS on for the hostname first. The local `wrangler dev` never has a certificate.
 
 ## Stopping early
 
