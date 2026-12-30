@@ -19,6 +19,10 @@ import StructuredQueriesSQLite
   var title = ""
 }
 
+enum A: AliasName { static let aliasName = "a" }
+enum B: AliasName { static let aliasName = "b" }
+enum C: AliasName { static let aliasName = "c" }
+
 /// Returns one line for each check, which `test.mjs` compares.
 func checkQueries(_ database: D1Database) async throws -> String {
   var lines: [String] = []
@@ -52,6 +56,18 @@ func checkQueries(_ database: D1Database) async throws -> String {
   lines.append("updated \(try await database.run(Reminder.where { $0.id.eq(1) }.update { $0.listID /= 2; $0.title += "!" }).changes)")
   let updated = try await database.fetchAll(Reminder.find(1).select { ($0.listID, $0.title) })
   lines.append("integer \(updated[0].0) \(updated[0].1 == "牛乳\0!")")
+
+  // The most columns and tables that a query can have.
+  let wide = try await database.fetchAll(
+    Reminder.where { $0.id.eq(1) }.join(RemindersList.all) { $1.id.eq(7) }
+      .select { ($0.id, $0.isCompleted, $0.priority, $0.listID, $0.size, $0.ratio, $0.data, $0.title, $1.id, $1.title) })
+  lines.append("wide \(wide[0].0) \(!wide[0].1 && wide[0].2 == 3 && wide[0].3 == 3) \(wide[0].9) \(wide[0].4) \(Int(wide[0].5)) \(wide[0].6 == [0, 255])")
+  let tables = try await database.fetchAll(
+    Reminder.where { $0.id.eq(1) }.join(RemindersList.all) { $1.id.eq(7) }
+      .join(RemindersList.as(A.self).all) { $2.id.eq($1.id) }
+      .join(RemindersList.as(B.self).all) { $3.id.eq($1.id) }
+      .join(RemindersList.as(C.self).all) { $4.id.eq($1.id) })
+  lines.append("tables \(tables.count) \(tables[0].0.id == 1) \(tables[0].1.title) \(tables[0].2.title) \(tables[0].3.title) \(tables[0].4.title)")
 
   let statements = [try SQLStatement(Reminder.find(2).delete()), try SQLStatement(Reminder.all.count())]
   lines.append("batch \(try await database.batch(statements).map { String($0.changes) }.joined(separator: ","))")

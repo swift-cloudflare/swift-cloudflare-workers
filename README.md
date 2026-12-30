@@ -370,7 +370,7 @@ After 0.9.0 the queries also work with Embedded Swift, where they add about 0.2 
 .package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
 ```
 
-With Embedded Swift a column cannot be a `Date`, a `UUID` or JSON. A query can select up to 10 columns and use up to 5 tables. The [README of the fork](https://github.com/zunda-pixel/swift-structured-queries#embedded-swift) lists the other differences. [`Queries.swift`](Examples/Basic/Sources/App/Queries.swift) of the example runs such queries.
+Key paths such as `\.title` work in the queries there, although Embedded Swift has no others. A column cannot be a `Date`, a `UUID` or JSON. A query can select up to 10 columns and use up to 5 tables. The [README of the fork](https://github.com/zunda-pixel/swift-structured-queries#embedded-swift) lists the other differences. [`Queries.swift`](Examples/Basic/Sources/App/Queries.swift) of the example runs such queries.
 
 `\(raw:)`, in `#sql` or any `QueryFragment`, puts text into the SQL as it is, and so does `QueryFragment(stringLiteral:)`. Do not give them a value from a request.
 
@@ -609,7 +609,7 @@ A project from 0.8.0 or earlier has that JavaScript in its own `worker/index.js`
 
 ## Embedded Swift
 
-Embedded Swift makes the module much smaller, and the API is the same.
+Embedded Swift makes the module much smaller. The API is the same, except for the limits of [typed queries](#typed-queries).
 
 Link the Unicode tables with `linkerSettings: [.linkedLibrary("swiftUnicodeDataTables")]`, and build with `--swift-sdk swift-6.4.4-RELEASE_wasm-embedded`. The example does both when you run `SWIFT_SDK=swift-6.4.4-RELEASE_wasm-embedded npm run build`.
 
