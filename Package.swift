@@ -14,6 +14,14 @@ let settings: [SwiftSetting] = [
   .treatAllWarnings(as: .error),
 ]
 
+// `withTaskGroup` in Embedded Swift 6.4 needs a function of `c++abi`, which the SDK does not link (#116). It is here so that
+// the packages that use this one need no setting. Swift 6.5 does not need it.
+#if compiler(>=6.5)
+  let linkerSettings: [LinkerSetting] = []
+#else
+  let linkerSettings: [LinkerSetting] = [.linkedLibrary("c++abi", .when(platforms: [.wasi]))]
+#endif
+
 let package = Package(
   name: "swift-cloudflare-workers",
   platforms: [.macOS(.v15)],
@@ -43,7 +51,8 @@ let package = Package(
         .product(name: "JavaScriptEventLoop", package: "JavaScriptKit"),
         .product(name: "JavaScriptKit", package: "JavaScriptKit"),
       ],
-      swiftSettings: settings
+      swiftSettings: settings,
+      linkerSettings: linkerSettings
     ),
     // Empty unless the trait is on.
     .target(

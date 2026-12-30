@@ -82,6 +82,15 @@ struct App: Worker {
       long.cancel()
       return Response("slept \(await long.value)")
 
+    case (.get, "/group"):
+      let sum = await withTaskGroup(of: Int.self) { group in
+        for number in 1...3 { group.addTask { number } }
+        var sum = 0
+        while let number = await group.next() { sum += number }
+        return sum
+      }
+      return Response("\(sum)")
+
     case (.get, "/later"):
       let cache = try env.kv(.cache)
       let id = request.query("id") ?? ""

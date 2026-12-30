@@ -246,6 +246,7 @@ try {
   const asleep = performance.now();
   assert.equal(await (await worker.fetch("/sleep")).text(), "slept cancelled");
   assert.ok(performance.now() - asleep >= 290);
+  assert.equal(await (await worker.fetch("/group")).text(), "6");
 
   assert.equal((await worker.fetch("/fail")).status, 500);
   assert.equal((await worker.fetch("/missing")).status, 404);
