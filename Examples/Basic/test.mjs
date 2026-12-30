@@ -243,6 +243,10 @@ try {
   assert.equal(await (await worker.fetch("/cache?key=a")).text(), "stored 値");
   assert.equal(await (await worker.fetch("/client")).text(), "true false true");
 
+  const asleep = performance.now();
+  assert.equal(await (await worker.fetch("/sleep")).text(), "slept cancelled");
+  assert.ok(performance.now() - asleep >= 290);
+
   assert.equal((await worker.fetch("/fail")).status, 500);
   assert.equal((await worker.fetch("/missing")).status, 404);
 

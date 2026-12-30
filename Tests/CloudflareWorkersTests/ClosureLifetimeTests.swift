@@ -5,7 +5,7 @@ import Testing
 @testable import CloudflareWorkers
 
 /// Frees what JavaScript can no longer reach, and runs the finalizers.
-private func collectGarbage() async throws {
+func collectGarbage() async throws {
   _ = try await JSPromise(evaluate("""
     (async () => {
       process.getBuiltinModule("v8").setFlagsFromString("--expose-gc");

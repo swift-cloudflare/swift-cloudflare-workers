@@ -69,6 +69,19 @@ struct App: Worker {
       try context.passThroughOnException()
       return Response("\(request.cf != nil) \((request.cf?.colo ?? "").isEmpty) \(request.cf?.clientCertificate == nil)")
 
+    case (.get, "/sleep"):
+      let long = Task {
+        do {
+          try await Task.sleep(for: .seconds(3600))
+          return "slept"
+        } catch {
+          return error is CancellationError ? "cancelled" : "failed"
+        }
+      }
+      try await Task.sleep(for: .milliseconds(300))
+      long.cancel()
+      return Response("slept \(await long.value)")
+
     case (.get, "/later"):
       let cache = try env.kv(.cache)
       let id = request.query("id") ?? ""
@@ -320,7 +333,7 @@ struct App: Worker {
       if bytes == Array("fail".utf8) { throw Refused() }
       if bytes == Array("wait".utf8) {
         try context.waitUntil {
-          await pause(milliseconds: 200)
+          try await Task.sleep(for: .milliseconds(200))
           socket.close()
         }
       }
