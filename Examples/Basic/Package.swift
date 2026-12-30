@@ -21,8 +21,7 @@ let package = Package(
   platforms: [.macOS(.v15)],
   dependencies: [
     .package(name: "swift-cloudflare-workers", path: "../.."),
-    // Embedded Swift needs commits that no release has yet.
-    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
+    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", from: "0.66.0"),
   ],
   targets: [
     .executableTarget(

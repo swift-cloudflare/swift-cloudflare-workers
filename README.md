@@ -565,7 +565,7 @@ An index out of range, an integer that overflows or a `fatalError` stops the Web
 [`Examples/Basic`](Examples/Basic) is a complete project. Copy `build.sh`, `worker/index.js`, `wrangler.jsonc` and `package.json` from it. Your package must depend on JavaScriptKit itself too, because `build.sh` uses its plugin:
 
 ```swift
-.package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
+.package(url: "https://github.com/swiftwasm/JavaScriptKit.git", from: "0.66.0"),
 ```
 
 In `build.sh`, set `PRODUCT` to the name of your executable target. In `worker/index.js`, export your own classes, or none:
@@ -583,12 +583,6 @@ export const Counter = durableObject("Counter");
 swiftSettings: [.enableUpcomingFeature("NonisolatedNonsendingByDefault")]
 ```
 
-This package needs JavaScriptKit from commit `f7c0c232` or later. Older ones never free the Swift functions that JavaScript has called, so memory grows with each request. Nothing warns you when your `Package.resolved` holds an older one. Update it:
-
-```bash
-swift package update JavaScriptKit
-```
-
 The example is about 5.6 MB, or 0.8 MB with Embedded Swift. Workers allows [64 MiB before compression](https://developers.cloudflare.com/workers/platform/limits/#worker-size) on every plan. FoundationEssentials adds about 4 MB. Foundation adds about 42 MB, so prefer FoundationEssentials: a larger module takes longer to start and uses more of the 128 MB of memory.
 
 ## Updating
@@ -600,6 +594,9 @@ A project from 0.8.0 or earlier has that JavaScript in its own `worker/index.js`
 1. Replace `build.sh` with the one from the [example](Examples/Basic/build.sh), and set `PRODUCT` to the name of your target.
 2. Replace `worker/index.js` as shown in [Setup](#setup), and keep your own `export const` lines.
 3. Update wrangler to 4.87.0 or later.
+4. In your `Package.swift`, ask for JavaScriptKit `from: "0.66.0"`.
+5. Give your Durable Objects `init(state: DurableObjectState, env: Env)` instead of `init(storage:env:)`. The storage is `state.storage`.
+6. Raise `compatibility_date` in `wrangler.jsonc` to 2025-05-05 or later.
 
 ## Embedded Swift
 
