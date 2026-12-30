@@ -458,8 +458,6 @@ func fetch(_ request: Request) async throws -> Response {
 }
 ```
 
-Embedded Swift has no `Task.sleep` ([#111](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/111)), so call `setTimeout` through JavaScriptKit there.
-
 Repeat only what may run twice. For anything else, ask a path that does nothing until it answers, and then send the request once. To pass on a request that you got, set `request.head.scheme = "http"` first.
 
 `waitUntilExit` returns the exit code and throws if the container failed to start. `signal(15)` asks the program to end, and `destroy` stops it at once. Cloudflare stops the container soon after the Durable Object has nothing to do, and its disk is gone then. `setInactivityTimeout` keeps it longer, and it costs money as long as it runs.
@@ -610,6 +608,8 @@ Embedded Swift makes the module much smaller, and the API is the same.
 Link the Unicode tables with `linkerSettings: [.linkedLibrary("swiftUnicodeDataTables")]`, and build with `--swift-sdk swift-6.4.4-RELEASE_wasm-embedded`. The example does both when you run `SWIFT_SDK=swift-6.4.4-RELEASE_wasm-embedded npm run build`.
 
 Each call from JavaScript into Swift, and so each `await` of a binding, leaks about 100 bytes with Embedded Swift ([#84](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/84)). A million writes to a stream use up the 128 MB of a Worker, so build without it for long streams.
+
+Embedded Swift has no `Task.sleep`. This library adds the form that you need most, `try await Task.sleep(for: .seconds(1))`, so it works in a file that imports `CloudflareWorkers`. Those with `nanoseconds:`, `until:`, `tolerance:` or `clock:` are missing.
 
 Embedded Swift has no key paths, no `Codable` and no casts to protocols. The log shows `unknown error` for your own error types, so throw `DescribedError` where the text matters.
 

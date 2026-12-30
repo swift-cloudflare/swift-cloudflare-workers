@@ -55,6 +55,7 @@ func describe(_ error: any Error) -> String {
   if let error = error as? NonRetryableError { return error.description }
   if let error = error as? WorkersError { return error.description }
   if let error = error as? JSException { return "JSException(\(error.thrownValue))" }
+  if error is CancellationError { return "CancellationError()" }
   return "unknown error"
   #else
   return "\(error)"
