@@ -37,8 +37,9 @@ let package = Package(
     )
   ],
   dependencies: [
+    // SwiftPM refuses a tagged version of this package while it depends on a branch, so go back to a release before the next tag.
     // 0.65.0 cuts strings at the first NUL, never frees a `JSClosure`, and does not build with Embedded Swift 6.4.
-    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", from: "0.66.0"),
+    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
     .package(url: "https://github.com/pointfreeco/swift-structured-queries.git", from: "0.39.2"),
   ],

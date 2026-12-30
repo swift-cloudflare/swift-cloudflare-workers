@@ -21,7 +21,7 @@ let package = Package(
   platforms: [.macOS(.v15)],
   dependencies: [
     .package(name: "swift-cloudflare-workers", path: "../.."),
-    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", from: "0.66.0"),
+    .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
   ],
   targets: [
     .executableTarget(
