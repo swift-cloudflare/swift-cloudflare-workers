@@ -91,6 +91,9 @@ struct App: Worker {
     case (.post, "/stream/count"):
       return try await env.durableObjects(.counters).object(named: "stream").open(request).response
 
+    case (.get, "/count/container"):
+      return try await env.durableObjects(.counters).object(named: "container").fetch(request)
+
     case (.get, "/count/storage"):
       return try await env.durableObjects(.counters).object(named: "storage", locationHint: "weur").fetch(request)
 
