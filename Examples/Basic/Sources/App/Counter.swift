@@ -50,6 +50,13 @@ final class Counter: DurableObject {
       }
     case (.post, "/count/trap"):
       fatalError("trapped in a Durable Object")
+    case (.get, "/count/container"):
+      // `wrangler.jsonc` gives this class no container.
+      do {
+        return Response("\(try state.container.isRunning)")
+      } catch {
+        return Response("\(error)")
+      }
     case (.get, "/count/storage"):
       return Response(try await checkStorage())
     default:

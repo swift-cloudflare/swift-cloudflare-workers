@@ -315,6 +315,7 @@ try {
   assert.equal(total, "1001");
 
   assert.equal(await (await worker.fetch("/count/ids")).text(), "true 64 true 0 true");
+  assert.equal(await (await worker.fetch("/count/container")).text(), 'missingBinding("container")');
   assert.equal((await worker.fetch("/count/storage")).status, 200);
   assert.equal(
     await (await worker.fetch("/count/storage")).text(),

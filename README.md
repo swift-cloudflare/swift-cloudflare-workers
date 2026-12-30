@@ -33,6 +33,7 @@ struct App: Worker {
 | `Worker.connect` | TCP connections and UDP packets from clients |
 | `Worker.tail` | Tail Workers |
 | `DurableObject`, `Env.durableObjects` | Durable Objects with SQLite storage |
+| `DurableObjectState.container` | Containers: starting, stopping and requests to a port |
 | `Workflow`, `Env.workflow` | Workflows: defining, starting and controlling |
 | `Fetcher.call`, `Worker.rpc`, `DurableObject.rpc` | RPC: calling methods of other Workers and Durable Objects, and exposing your own |
 | `Env.rateLimiter` | rate limits |
@@ -436,6 +437,36 @@ List the class in your Worker with `static var durableObjects: [String: any Dura
 `run` takes the same statements as D1 and binds what you interpolate. It does not suspend, so no other request can come in between. `storage.json` and `putJSON` store single values without a table. `prepare` runs before the first request, and is the place to create tables.
 
 Those values are stored as JavaScript values, so a class written in JavaScript and one written in Swift can read the same storage.
+
+### Containers
+
+A Durable Object whose class has a [container](https://developers.cloudflare.com/containers/) starts it and talks to it:
+
+```swift
+func fetch(_ request: Request) async throws -> Response {
+  let container = try state.container
+  if try !container.isRunning { try container.start(environment: ["MODE": "fast"]) }
+  for _ in 1..<20 {
+    guard try container.isRunning else {
+      return Response("ended with \(try await container.waitUntilExit())", status: .badGateway)
+    }
+    // It throws until the program listens.
+    if let answer = try? await container.port(8080).fetch(Request(url: "http://container/"), timeout: .seconds(5)) { return answer }
+    try await Task.sleep(for: .milliseconds(250))
+  }
+  return Response("not ready", status: .serviceUnavailable)
+}
+```
+
+Embedded Swift has no `Task.sleep` ([#111](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/111)), so call `setTimeout` through JavaScriptKit there.
+
+Repeat only what may run twice. For anything else, ask a path that does nothing until it answers, and then send the request once. To pass on a request that you got, set `request.head.scheme = "http"` first.
+
+`waitUntilExit` returns the exit code and throws if the container failed to start. `signal(15)` asks the program to end, and `destroy` stops it at once. Cloudflare stops the container soon after the Durable Object has nothing to do, and its disk is gone then. `setInactivityTimeout` keeps it longer, and it costs money as long as it runs.
+
+Let the program keep its connections open, as HTTP/1.1 does. With one that closes them after each answer, some requests fail with `Network connection lost.` ([#113](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/113)).
+
+It cannot reach the internet unless you start it with `allowsInternet: true`. With the scheduling policy `durable_object`, give `start` an image too: `image: container.image(named: "base")`. `wrangler dev` needs Docker.
 
 ## RPC
 
