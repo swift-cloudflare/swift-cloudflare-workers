@@ -374,7 +374,7 @@ Key paths such as `\.title` work in the queries there, although Embedded Swift h
 
 `\(raw:)`, in `#sql` or any `QueryFragment`, puts text into the SQL as it is, and so does `QueryFragment(stringLiteral:)`. Do not give them a value from a request.
 
-Check the range of a date or a number of seconds from a request before you put it in a query. swift-structured-queries stops the Worker for some values, such as a date beyond the range of `Int64` in a `UnixTimeRepresentation` column.
+Check the range of a date or a number of seconds from a request before you put it in a query. In a `UnixTimeRepresentation` column, a date beyond the range of `Int64` makes the query throw, but with 0.9.0 it stops the Worker. In a column of the type `Date`, a date before 4713 BC or after the year 506713 is stored as another date. The date modifier `.seconds` stops the Worker for a number that is not finite.
 
 A date inside a JSON column stops the Worker when its text has 10 or more digits in a row ([#64](https://github.com/swift-cloudflare/swift-cloudflare-workers/issues/64)). If others can write that column, use `String` for the date.
 
