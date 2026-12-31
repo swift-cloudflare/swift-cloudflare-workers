@@ -42,7 +42,7 @@ let package = Package(
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
     .package(url: "https://github.com/apple/swift-http-types.git", from: "1.9.0", traits: []),
     // The fork supports Embedded Swift, which pointfreeco/swift-structured-queries does not.
-    .package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
+    .package(url: "https://github.com/swift-cloudflare/swift-structured-queries.git", branch: "main"),
   ],
   targets: [
     .target(
