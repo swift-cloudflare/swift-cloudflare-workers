@@ -16,12 +16,21 @@ let settings: [SwiftSetting] = [
 
 let isEmbedded = Context.environment["SWIFT_SDK"]?.hasSuffix("-embedded") == true
 
+// Without Embedded Swift the queries need Foundation, which would make the example eight times as large.
+let queries: [Target.Dependency] =
+  isEmbedded
+  ? [
+    .product(name: "CloudflareWorkersStructuredQueries", package: "swift-cloudflare-workers"),
+    .product(name: "StructuredQueriesSQLite", package: "swift-structured-queries"),
+  ] : []
+
 let package = Package(
   name: "Basic",
   platforms: [.macOS(.v15)],
   dependencies: [
-    .package(name: "swift-cloudflare-workers", path: "../.."),
+    .package(name: "swift-cloudflare-workers", path: "../..", traits: ["StructuredQueries"]),
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
+    .package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
   ],
   targets: [
     .executableTarget(
@@ -29,7 +38,7 @@ let package = Package(
       dependencies: [
         .product(name: "CloudflareWorkers", package: "swift-cloudflare-workers"),
         .product(name: "JavaScriptKit", package: "JavaScriptKit"),
-      ],
+      ] + queries,
       swiftSettings: settings,
       linkerSettings: isEmbedded ? [.linkedLibrary("swiftUnicodeDataTables")] : []
     )

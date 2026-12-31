@@ -475,6 +475,33 @@ try {
   const { text, number, flag } = named("outer").values;
   assert.deepEqual([text, number, flag], ["値", 1.5, true]);
 
+  // The example has the typed queries only with Embedded Swift, where `/spans` leaves out what runs at the same time.
+  const queries = await worker.fetch("/queries");
+  if (answer.endsWith(" concurrent")) {
+    assert.equal(queries.status, 404);
+  } else {
+    assert.equal(
+      await queries.text(),
+      [
+        "inserted 2",
+        "drafts 3",
+        "rows true",
+        "bound 2",
+        "columns 1 3 2, 2 -1 27, 3 -1 5",
+        "joined 1 true 買い物",
+        "left joined draft true",
+        "count 1",
+        "updated 1",
+        "integer 3 true",
+        "wide 1 true 買い物 9007199254740991 2 true",
+        "tables 1 true 買い物 買い物 買い物 買い物",
+        "batch 1,0",
+        "nothing true 0",
+        "refused",
+      ].join("\n"),
+    );
+  }
+
   // The local runtime ends with the isolate, so requests fail until wrangler has started it again.
   const trapped = async (path, body) => {
     const before = await (await worker.fetch("/isolate")).text();

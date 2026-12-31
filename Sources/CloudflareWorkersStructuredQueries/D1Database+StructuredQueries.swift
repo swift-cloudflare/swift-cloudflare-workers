@@ -1,7 +1,10 @@
 #if StructuredQueries
 public import CloudflareWorkers
-import Foundation
 public import StructuredQueriesCore
+
+#if !hasFeature(Embedded)
+import Foundation
+#endif
 
 extension SQLStatement {
   /// The SQL of the query, with each of its values bound to a `?`.
@@ -31,7 +34,6 @@ extension SQLValue {
     switch binding {
     case .blob(let bytes): self = .blob(bytes)
     case .bool(let bool): self = .integer(bool ? 1 : 0)
-    case .date(let date): self = .text(date.formatted(Date.ISO8601FormatStyle.timestamp(fractionalSeconds: true)))
     case .double(let double): self = .real(double)
     case .int(let integer): self = .integer(integer)
     case .null: self = .null
@@ -39,18 +41,23 @@ extension SQLValue {
     case .uint(let integer):
       guard let integer = Int64(exactly: integer) else { throw WorkersError.unsupportedNumber }
       self = .integer(integer)
-    case .uuid(let uuid): self = .text(uuid.uuidString.lowercased())
     case .invalid(let error): throw error.underlyingError
+    #if !hasFeature(Embedded)
+    case .date(let date): self = .text(date.formatted(Date.ISO8601FormatStyle.timestamp(fractionalSeconds: true)))
+    case .uuid(let uuid): self = .text(uuid.uuidString.lowercased())
+    #endif
     }
   }
 }
 
+#if !hasFeature(Embedded)
 extension Date.ISO8601FormatStyle {
   /// `2026-12-24 01:02:03.456`, in UTC.
   static func timestamp(fractionalSeconds: Bool) -> Self {
     iso8601.year().month().day().dateTimeSeparator(.space).time(includingFractionalSeconds: fractionalSeconds)
   }
 }
+#endif
 
 extension D1Database {
   /// Runs a query whose rows you do not need, such as an insert without `returning`. A query without SQL, such as an
@@ -68,14 +75,17 @@ extension D1Database {
   public nonisolated(nonsending) func fetchAll<QueryValue: QueryRepresentable>(
     _ query: some StructuredQueriesCore.Statement<QueryValue>
   ) async throws -> [QueryValue.QueryOutput] {
-    try await decode(query.query) { decoder in try decoder.decodeColumns(QueryValue.self) }
+    try await decode(query.query) { decoder in try QueryValue(decoder: &decoder).queryOutput }
   }
 
+  // Embedded Swift cannot use parameter packs here. See D1Database+Embedded.swift.
+  #if !hasFeature(Embedded)
   public nonisolated(nonsending) func fetchAll<each Value: QueryRepresentable>(
     _ query: some StructuredQueriesCore.Statement<(repeat each Value)>
   ) async throws -> [(repeat (each Value).QueryOutput)] {
     try await decode(query.query) { decoder in try decoder.decodeColumns((repeat each Value).self) }
   }
+  #endif
 
   /// The rows of a table, for a query such as `Reminder.where { $0.isCompleted }`.
   public nonisolated(nonsending) func fetchAll<QueryValue>(
@@ -84,6 +94,7 @@ extension D1Database {
     try await decode(query.query) { decoder in try QueryValue(decoder: &decoder).queryOutput }
   }
 
+  #if !hasFeature(Embedded)
   /// The rows of a table with the rows of the tables it joins.
   public nonisolated(nonsending) func fetchAll<Select: SelectStatement, each Join: Table>(
     _ query: Select
@@ -92,8 +103,9 @@ extension D1Database {
     // Calling the overload for tuples from here stops a debug build when the task frees its memory (#60).
     try await decode(query.selectStar().query) { decoder in try decoder.decodeColumns((Select.From, repeat each Join).self) }
   }
+  #endif
 
-  private nonisolated(nonsending) func decode<Output>(
+  nonisolated(nonsending) func decode<Output>(
     _ fragment: QueryFragment, _ row: (inout D1QueryDecoder) throws -> Output
   ) async throws -> [Output] {
     guard !fragment.isEmpty else { return [] }
@@ -160,6 +172,7 @@ struct D1QueryDecoder: QueryDecoder {
     return narrow
   }
 
+  #if !hasFeature(Embedded)
   mutating func decode(_ columnType: Date.Type) throws(QueryDecodingError) -> Date? {
     guard let text = try decode(String.self) else { return nil }
     // Foundation reads up to 10 digits into an `Int`, which overflows and stops the Worker where `Int` is 32 bits
@@ -176,5 +189,6 @@ struct D1QueryDecoder: QueryDecoder {
     guard let uuid = UUID(uuidString: text) else { throw .typeMismatch(columnType) }
     return uuid
   }
+  #endif
 }
 #endif
