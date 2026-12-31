@@ -363,14 +363,14 @@ Turn on the trait where you depend on this package, and add both products to you
 
 swift-structured-queries needs Foundation, so the module grows from about 5 MB to about 47 MB. Without the trait your package does not download it.
 
-After 0.9.0 the queries also work with Embedded Swift, where they add about 0.2 MB. This needs a [fork](https://github.com/zunda-pixel/swift-structured-queries), so until the next release depend on both by their branch:
+After 0.9.0 the queries also work with Embedded Swift, where they add about 0.2 MB. This needs a [fork](https://github.com/swift-cloudflare/swift-structured-queries), so until the next release depend on both by their branch:
 
 ```swift
 .package(url: "https://github.com/swift-cloudflare/swift-cloudflare-workers.git", branch: "main", traits: ["StructuredQueries"]),
-.package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
+.package(url: "https://github.com/swift-cloudflare/swift-structured-queries.git", branch: "main"),
 ```
 
-Key paths such as `\.title` work in the queries there, although Embedded Swift has no others. A column cannot be a `Date`, a `UUID` or JSON. A query can select up to 10 columns and use up to 5 tables. The [README of the fork](https://github.com/zunda-pixel/swift-structured-queries#embedded-swift) lists the other differences. [`Queries.swift`](Examples/Basic/Sources/App/Queries.swift) of the example runs such queries.
+Key paths such as `\.title` work in the queries there, although Embedded Swift has no others. A column cannot be a `Date`, a `UUID` or JSON. A query can select up to 10 columns and use up to 5 tables. The [README of the fork](https://github.com/swift-cloudflare/swift-structured-queries#embedded-swift) lists the other differences. [`Queries.swift`](Examples/Basic/Sources/App/Queries.swift) of the example runs such queries.
 
 `\(raw:)`, in `#sql` or any `QueryFragment`, puts text into the SQL as it is, and so does `QueryFragment(stringLiteral:)`. Do not give them a value from a request.
 

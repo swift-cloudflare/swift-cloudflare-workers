@@ -1,5 +1,5 @@
 {
-  "originHash" : "268b6dea2ca27ea237112533588e2da4ee21e3570e10914e153ca4405723dc7c",
+  "originHash" : "4087b813bca450fdfde19c10447e528379bd7d017e1f26e212c2b2b968590752",
   "pins" : [
     {
       "identity" : "javascriptkit",
@@ -58,10 +58,10 @@
     {
       "identity" : "swift-structured-queries",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/zunda-pixel/swift-structured-queries.git",
+      "location" : "https://github.com/swift-cloudflare/swift-structured-queries.git",
       "state" : {
         "branch" : "main",
-        "revision" : "1d8ceb94df600f95af51d88045ba5a0446b27590"
+        "revision" : "4caa64a4efec87b5402a42dbbe3579c4994716db"
       }
     },
     {

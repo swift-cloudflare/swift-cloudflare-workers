@@ -30,7 +30,7 @@ let package = Package(
   dependencies: [
     .package(name: "swift-cloudflare-workers", path: "../..", traits: ["StructuredQueries"]),
     .package(url: "https://github.com/swiftwasm/JavaScriptKit.git", branch: "main"),
-    .package(url: "https://github.com/zunda-pixel/swift-structured-queries.git", branch: "main"),
+    .package(url: "https://github.com/swift-cloudflare/swift-structured-queries.git", branch: "main"),
   ],
   targets: [
     .executableTarget(
